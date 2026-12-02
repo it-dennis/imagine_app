@@ -245,6 +245,46 @@ describe.each([
   })
 })
 
+describe('ADF names and disk types', () => {
+  const typed = async (dosType: number) => {
+    const disk = Buffer.from(await adf.format({ label: 'Types' }))
+    disk[3] = dosType
+    return disk
+  }
+  const usedSlots = (disk: Buffer) =>
+    Array.from({ length: 72 }, (_, i) => i).filter((i) => disk.readUInt32BE(880 * 512 + 24 + i * 4) !== 0)
+
+  // Slots as amitools 0.10.0 fills them: an independent reference, not computed by our code.
+  it.each([
+    [1, 'ärger', 1],
+    [1, 'Ärger', 33],
+    [1, 'Grüße', 62],
+    [3, 'ärger', 33],
+    [3, 'Grüße', 46],
+  ])('DOS\\%i puts "%s" into hash slot %i', async (dosType, name, slot) => {
+    const disk = await adf.writeFile(await typed(dosType), { name, data: Buffer.from('x') }, { name, type: 'FILE' })
+    expect(usedSlots(disk)).toEqual([slot])
+    expect((await adf.readFile(disk, name)).toString()).toBe('x')
+  })
+
+  it('treats ä and Ä as different names only on non-international disks', async () => {
+    const add = (disk: Buffer, name: string) => adf.writeFile(disk, { name, data: Buffer.from(name) }, { name, type: 'FILE' })
+    await expect(add(await add(await typed(1), 'ä'), 'Ä')).resolves.toBeDefined()
+    await expect(add(await add(await typed(3), 'ä'), 'Ä')).rejects.toThrow(/already exists/)
+  })
+
+  it('refuses to change directory-cache disks', async () => {
+    const file = { name: 'a', data: Buffer.from('x') }
+    const plain = await adf.writeFile(await typed(1), file, { name: 'a', type: 'FILE' })
+    const cached = Buffer.from(plain)
+    cached[3] = 5
+    await expect(adf.writeFile(cached, { ...file, name: 'b' }, { name: 'b', type: 'FILE' })).rejects.toThrow(/only read/)
+    await expect(adf.deleteFile(cached, 'a')).rejects.toThrow(/only read/)
+    await expect(adf.replaceFile!(cached, { name: 'a', path: 'a' }, Buffer.from('y'))).rejects.toThrow(/only read/)
+    expect((await adf.readFile(cached, 'a')).toString()).toBe('x')
+  })
+})
+
 describe('ADF input checks', () => {
   it('refuses images that are not AmigaDOS disks', async () => {
     await expect(adf.parse(Buffer.alloc(901120))).rejects.toThrow(/AmigaDOS/)

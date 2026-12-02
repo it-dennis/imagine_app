@@ -3,8 +3,9 @@ import type { DiskFormatPlugin, DiskInfo, FileRef, FormatOpts, SourceFile, Write
 
 // Amiga OFS/FFS floppy filesystem (880K). Block layout follows the AmigaDOS documentation (see the offsets below),
 // including sub-directories, case-preserving names, the parent pointer and a bootable boot block.
-// Verified against the byte offsets of the specification in tests/disk-engine/adf.test.ts and by self-roundtrip;
-// not yet checked with an independent Amiga tool or a real Amiga/emulator.
+// Verified against the byte offsets of the specification in tests/disk-engine/adf.test.ts and cross-checked in both
+// directions with amitools (DOS\0 to DOS\3); not yet tried on a real Amiga or in an emulator.
+// Directory-cache and long-name disks (DOS\4 and up) are not written to.
 
 const BLOCK_SIZE = 512
 const LONGS = BLOCK_SIZE / 4
@@ -58,6 +59,13 @@ function readContext(buf: Buffer): AdfContext {
   return { totalBlocks, rootBlock, bitmapBlock, ffs }
 }
 
+/** Writing without updating the directory cache (or long-name blocks) would leave the disk inconsistent. */
+function assertWritable(buf: Buffer): void {
+  if ((buf[3] & 7) >= 4) {
+    throw new Error('This disk uses a directory cache or long file names (DOS\\4 or higher). Imagine can only read it.')
+  }
+}
+
 function checksum(buf: Buffer, block: number, skipLongIndex: number): number {
   const base = blockOffset(block)
   let sum = 0
@@ -72,15 +80,30 @@ function writeChecksum(buf: Buffer, block: number, skipLongIndex: number = OFF_C
   buf.writeInt32BE(checksum(buf, block, skipLongIndex), blockOffset(block) + skipLongIndex * 4)
 }
 
+/** DOS\2 and up compare names "internationally": accented Latin-1 letters have an upper case too. */
+const isIntl = (buf: Buffer): boolean => (buf[3] & 7) >= 2
+
+/**
+ * AmigaDOS upper case, one byte per character. Not String#toUpperCase: that turns "ß" into "SS" and also changes
+ * umlauts on non-international disks, where only a-z have an upper case.
+ */
+function amigaUpper(name: string, intl: boolean): string {
+  return Array.from(name, (ch) => {
+    const c = ch.charCodeAt(0)
+    const lower = (c >= 0x61 && c <= 0x7a) || (intl && c >= 0xe0 && c <= 0xfe && c !== 0xf7)
+    return lower ? String.fromCharCode(c - 0x20) : ch
+  }).join('')
+}
+
 /** Name hash of the hash table: length, then *13 + uppercase character, masked to 11 bits, modulo 72. */
-export function hashOf(name: string): number {
-  const upper = name.toUpperCase()
+export function hashOf(name: string, intl = false): number {
+  const upper = amigaUpper(name, intl)
   let hash = upper.length
   for (let i = 0; i < upper.length; i++) hash = (hash * 13 + upper.charCodeAt(i)) & 0x7ff
   return hash % 72
 }
 
-const sameName = (a: string, b: string): boolean => a.toUpperCase() === b.toUpperCase()
+const sameName = (a: string, b: string, intl: boolean): boolean => amigaUpper(a, intl) === amigaUpper(b, intl)
 
 /** Days, minutes and ticks (1/50 s) since 1978-01-01, in local time. */
 function amigaDate(now: Date = new Date()): [number, number, number] {
@@ -182,11 +205,11 @@ function readDirectoryEntries(buf: Buffer, dirBlock: number): AdfEntry[] {
 }
 
 const findEntry = (buf: Buffer, dirBlock: number, name: string): AdfEntry | undefined =>
-  readDirectoryEntries(buf, dirBlock).find((e) => sameName(e.name, name))
+  readDirectoryEntries(buf, dirBlock).find((e) => sameName(e.name, name, isIntl(buf)))
 
 /** Inserts the entry at the head of its hash chain (the parent pointer must already be set). */
 function addEntryToDirectory(buf: Buffer, dirBlock: number, entryBlock: number, name: string): void {
-  const htOffset = blockOffset(dirBlock) + OFF_TABLE + hashOf(name) * 4
+  const htOffset = blockOffset(dirBlock) + OFF_TABLE + hashOf(name, isIntl(buf)) * 4
   buf.writeUInt32BE(buf.readUInt32BE(htOffset), blockOffset(entryBlock) + OFF_HASH_CHAIN)
   buf.writeUInt32BE(entryBlock, htOffset)
   stampDate(buf, dirBlock, dirBlock === readRoot(buf) ? OFF_VOL_DAYS : OFF_DAYS)
@@ -196,7 +219,7 @@ function addEntryToDirectory(buf: Buffer, dirBlock: number, entryBlock: number, 
 const readRoot = (buf: Buffer): number => Math.floor(buf.length / BLOCK_SIZE / 2)
 
 function removeEntryFromDirectory(buf: Buffer, dirBlock: number, entry: AdfEntry): void {
-  const headOff = blockOffset(dirBlock) + OFF_TABLE + hashOf(entry.name) * 4
+  const headOff = blockOffset(dirBlock) + OFF_TABLE + hashOf(entry.name, isIntl(buf)) * 4
   let prevOff = headOff
   let block = buf.readUInt32BE(headOff)
   let guard = 0
@@ -378,6 +401,7 @@ async function listFiles(buffer: Buffer): Promise<DiskFile[]> {
 async function writeFile(buffer: Buffer, file: SourceFile, target: WriteTarget): Promise<Buffer> {
   const buf = Buffer.from(buffer)
   const ctx = readContext(buf)
+  assertWritable(buf)
   const segments = splitPath(target.name)
   const name = segments.pop()
   if (!name) throw new Error('A file name is required.')
@@ -415,6 +439,7 @@ function resolveEntry(buffer: Buffer, ctx: AdfContext, path: string): { entry: A
 async function deleteFile(buffer: Buffer, path: string): Promise<Buffer> {
   const buf = Buffer.from(buffer)
   const ctx = readContext(buf)
+  assertWritable(buf)
   const { entry, parent } = resolveEntry(buf, ctx, path)
   if (entry.isDir) {
     if (readDirectoryEntries(buf, entry.block).length > 0) throw new Error(`Folder "${path}" is not empty.`)
@@ -438,6 +463,7 @@ async function readFile(buffer: Buffer, path: string): Promise<Buffer> {
 async function replaceFile(buffer: Buffer, ref: FileRef, data: Buffer): Promise<Buffer> {
   const buf = Buffer.from(buffer)
   const ctx = readContext(buf)
+  assertWritable(buf)
   const { entry } = resolveEntry(buf, ctx, ref.path ?? ref.name)
   if (entry.isDir) throw new Error(`"${ref.path ?? ref.name}" is a directory.`)
   freeFileBlocks(buf, ctx, entry.block, true)
