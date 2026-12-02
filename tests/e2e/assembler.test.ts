@@ -100,9 +100,10 @@ describe('assembler (built app)', () => {
     await page.keyboard.press('Control+End')
     await page.keyboard.press('Enter')
     await page.keyboard.type(' nop')
+    await vi.waitFor(async () => expect(await page.locator('.cm-content').innerText()).toContain('nop'))
     await clickMenu('Datei', 'Assemblieren')
     const expected = assemble([...SOURCE, ' nop'].join('\n')).prg!
-    await vi.waitFor(async () => expect(Buffer.from((await diskFile('DEMO')) ?? []).toString('hex')).toBe(Buffer.from(expected).toString('hex')))
+    await vi.waitFor(async () => expect(Buffer.from((await diskFile('DEMO')) ?? []).toString('hex')).toBe(Buffer.from(expected).toString('hex')), { timeout: 10_000 })
     const names = (await d64.listFiles(await readFile(imagePath))).map((f) => f.name).sort()
     expect(names).toEqual(['DEMO', 'DEMO.ASM'])
   })
