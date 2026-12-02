@@ -91,6 +91,8 @@ describe('Imagine (built app)', () => {
     await vi.waitFor(async () => {
       expect((await readdir(join(sandbox, 'Documents', 'Imagine'))).sort()).toEqual(['e2e test_1 (2).d64', 'e2e test_1.d64'])
     })
+    // the file exists before the wizard has closed; its late close would take the next dialog with it
+    await page.locator('.im-dialog').waitFor({ state: 'detached' })
   })
 
   it('menu entries work: preferences, tabs, sidebar, about', async () => {
