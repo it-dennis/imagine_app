@@ -20,6 +20,8 @@ interface PrefsState extends PersistedPrefs {
   hydrate: () => Promise<void>
   /** Searches for installed emulators; fills empty paths, or replaces existing ones with `overwrite`. */
   autodetect: (overwrite?: boolean) => Promise<{ vicePath?: string; hatariPath?: string }>
+  /** Checks that VICE is usable (also when the saved path went stale) and adopts a detected install. */
+  checkVice: () => Promise<'configured' | 'detected' | 'missing'>
 }
 
 const KEYS: (keyof PersistedPrefs)[] = ['theme', 'accent', 'font', 'language', 'vicePath', 'hatariPath']
@@ -67,6 +69,16 @@ export const usePrefsStore = create<PrefsState>((set, get) => ({
       return found
     } catch {
       return {}
+    }
+  },
+
+  checkVice: async () => {
+    try {
+      const { status, path } = await window.imagineAPI.emulator.viceStatus(get().vicePath)
+      if (status === 'detected' && path) get().setVicePath(path)
+      return status
+    } catch {
+      return 'missing'
     }
   },
 

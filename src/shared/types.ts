@@ -65,4 +65,6 @@ export interface Toast {
   description?: string
   progress?: number
   duration?: number
+  /** Optional button inside the toast (renderer only; never sent over IPC). */
+  action?: { label: string; onClick: () => void }
 }

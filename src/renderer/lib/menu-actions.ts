@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next'
 import type { MenuAction } from '../../shared/types'
 import { useUIStore } from '../state/ui.store'
 import { usePrefsStore } from '../state/prefs.store'
-import { launchEmulator } from './emulator-actions'
+import { launchEmulator, openViceDownload } from './emulator-actions'
 import { assembleCurrent, saveAndRun, saveCurrent } from './editor-actions'
 
 /** Runs an action chosen in the native menu. Disk-dependent items are disabled in the menu while no disk is loaded. */
@@ -37,6 +37,7 @@ export async function runMenuAction(action: MenuAction, t: TFunction): Promise<v
         intent: names.length ? 'success' : 'warning',
         title: t('emuDetectDone'),
         description: names.length ? t('emuDetected', { names: names.join(', ') }) : t('emuNotDetected'),
+        ...(found.vicePath ? {} : { action: { label: t('viceDownload'), onClick: openViceDownload } }),
       })
       return
     }

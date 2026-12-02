@@ -50,6 +50,8 @@ interface ImagineAPI {
   emulator: {
     launch: (opts: { diskId?: string; system?: System; hasFiles?: boolean; program?: string }) => Promise<{ kind: 'vice' | 'hatari' }>
     detect: () => Promise<{ vicePath?: string; hatariPath?: string }>
+    viceStatus: (configured: string) => Promise<{ status: 'configured' | 'detected' | 'missing'; path?: string }>
+    openViceDownload: () => Promise<void>
     onDiskChanged: (cb: (diskId: string) => void) => () => void
   }
   prefs: {

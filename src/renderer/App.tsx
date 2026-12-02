@@ -21,6 +21,7 @@ import { useEditorStore } from './state/editor.store'
 import { isDirty } from './lib/editor-doc'
 import { reloadCurrent } from './lib/editor-actions'
 import { runMenuAction } from './lib/menu-actions'
+import { showViceMissing } from './lib/emulator-actions'
 import { Check, Warning, Save } from './components/icons'
 
 const FULL_DIALOGS = ['newDisk', 'fileBrowser', 'iso', 'settings', 'about']
@@ -40,7 +41,16 @@ export const App: React.FC = () => {
   const activeDisk = disks.find((d) => d.id === activeDiskId) ?? null
 
   useEffect(() => {
-    void usePrefsStore.getState().hydrate().then(() => usePrefsStore.getState().autodetect())
+    void (async () => {
+      const prefs = usePrefsStore.getState()
+      await prefs.hydrate()
+      await prefs.autodetect()
+      // Saved path gone or never found: point to the VICE download instead of failing silently later.
+      if ((await prefs.checkVice()) === 'missing') {
+        await i18n.changeLanguage(usePrefsStore.getState().language) // the stored language may differ from the default
+        showViceMissing(t)
+      }
+    })()
   }, [])
 
   // The emulator may have written to an open image; reload it when the emulator quits.
@@ -143,6 +153,14 @@ export const App: React.FC = () => {
                 <div className="im-toast-title">{toast.title}</div>
                 {toast.description && <div className="im-toast-text">{toast.description}</div>}
               </div>
+              {toast.action && (
+                <button
+                  className="im-btn im-btn--primary"
+                  onClick={(e) => { e.stopPropagation(); toast.action!.onClick() }}
+                >
+                  {toast.action.label}
+                </button>
+              )}
               {toast.intent === 'danger' && (
                 <button
                   className="im-btn im-btn--ghost"

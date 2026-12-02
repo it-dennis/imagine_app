@@ -71,6 +71,18 @@ export function buildLaunchCommand(req: LaunchRequest, prefs: EmulatorPrefs): La
   return { kind, command, args: ['-autostart', autostartTarget(req.diskPath, req.program)] }
 }
 
+/**
+ * Windows reports a binary blocked by Smart App Control / AppLocker as a bare UNKNOWN (or EACCES) spawn error.
+ * Say what that usually means instead of showing the code.
+ */
+export function explainSpawnError(kind: EmulatorKind, err: NodeJS.ErrnoException, platform: NodeJS.Platform = process.platform): string {
+  const base = `Could not start ${kind}: ${err.message}`
+  if (platform === 'win32' && (err.code === 'UNKNOWN' || err.code === 'EACCES' || err.code === 'EPERM')) {
+    return `${base}. Windows may have blocked this program (Smart App Control or an application control policy, typical for unsigned downloads). Check Windows Security > App & browser control, or start the emulator once by hand.`
+  }
+  return base
+}
+
 /** Starts the emulator detached from Imagine. Resolves once it has spawned; `onExit` fires when it quits. */
 export async function launchEmulator(cmd: LaunchCommand, onExit?: () => void): Promise<void> {
   try {
@@ -84,7 +96,7 @@ export async function launchEmulator(cmd: LaunchCommand, onExit?: () => void): P
       detached: true,
       stdio: 'ignore',
     })
-    child.once('error', (err) => reject(new Error(`Could not start ${cmd.kind}: ${err.message}`)))
+    child.once('error', (err) => reject(new Error(explainSpawnError(cmd.kind, err))))
     child.once('spawn', () => {
       if (onExit) child.once('exit', onExit)
       child.unref()
@@ -138,13 +150,30 @@ async function findIn(roots: string[], binary: string, folder: RegExp, platform:
       const entries = await readdir(root, { withFileTypes: true })
       // Newest-looking version first (e.g. GTK3VICE-3.9 before GTK3VICE-3.7).
       const matches = entries.filter((e) => e.isDirectory() && folder.test(e.name)).map((e) => join(root, e.name))
-      dirs.push(...matches.sort().reverse())
+      dirs.push(...matches.sort((a, b) => b.localeCompare(a, 'en', { numeric: true })))
     } catch { /* root does not exist */ }
     for (const dir of dirs) {
       for (const c of candidates(dir, binary, platform)) if (await exists(c)) return c
     }
   }
   return undefined
+}
+
+/** Official download page; it always lists the newest release, so no version is pinned here. */
+export const VICE_DOWNLOAD_URL = 'https://vice-emu.sourceforge.io/#download'
+
+export interface ViceStatus {
+  /** configured: the saved path works; detected: found an install (saved path empty or gone); missing: nothing usable. */
+  status: 'configured' | 'detected' | 'missing'
+  path?: string
+}
+
+/** Decides whether VICE is usable: the saved path if it still exists, else whatever detection finds. */
+export async function resolveVice(configured: string | undefined, opts: DetectOptions = {}): Promise<ViceStatus> {
+  const saved = configured?.trim()
+  if (saved && (await exists(saved))) return { status: 'configured', path: saved }
+  const { vicePath } = await detectEmulators(opts)
+  return vicePath ? { status: 'detected', path: vicePath } : { status: 'missing' }
 }
 
 /** Looks for VICE (x64sc) and Hatari on the PATH and in the usual install / unpack locations. */

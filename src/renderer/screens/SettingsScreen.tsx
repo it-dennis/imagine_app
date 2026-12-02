@@ -1,7 +1,8 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUIStore } from '../state/ui.store'
 import { usePrefsStore } from '../state/prefs.store'
+import { openViceDownload } from '../lib/emulator-actions'
 import { Settings, Close, Cpu, HardDrive, Cloud, Eye, Terminal, Code, Folder } from '../components/icons'
 import type { Theme, Accent, Font, Language } from '../../shared/types'
 
@@ -23,13 +24,23 @@ export const SettingsScreen: React.FC = () => {
   const { theme, accent, font, language, vicePath, hatariPath, setTheme, setAccent, setFont, setLanguage, setVicePath, setHatariPath } = usePrefsStore()
   const [category, setCategory] = useState<Category>('general')
   const autodetect = usePrefsStore((s) => s.autodetect)
+  const checkVice = usePrefsStore((s) => s.checkVice)
   const [detectMsg, setDetectMsg] = useState('')
+  const [viceStatus, setViceStatus] = useState<'configured' | 'detected' | 'missing' | null>(null)
 
   const runDetect = async () => {
     const found = await autodetect(true)
     const names = [found.vicePath && 'VICE', found.hatariPath && 'Hatari'].filter(Boolean)
     setDetectMsg(names.length ? t('emuDetected', { names: names.join(', ') }) : t('emuNotDetected'))
+    setViceStatus(await checkVice())
   }
+
+  // Shows whether the saved VICE path actually works, not just that one is saved.
+  useEffect(() => {
+    let alive = true
+    void checkVice().then((s) => { if (alive) setViceStatus(s) })
+    return () => { alive = false }
+  }, [vicePath, checkVice])
 
   const changeLanguage = (l: Language) => {
     setLanguage(l)
@@ -115,6 +126,17 @@ export const SettingsScreen: React.FC = () => {
                   <button className="im-btn" onClick={() => pickPath(setVicePath)}><Folder size={16} /></button>
                 </div>
                 <div className="im-text-3" style={{ fontSize: 'var(--im-fs-sm)' }}>{t('setEmuViceHint')}</div>
+                {viceStatus && (
+                  <div
+                    data-testid="vice-status"
+                    style={{ fontSize: 'var(--im-fs-sm)', color: viceStatus === 'missing' ? 'var(--im-warning)' : 'var(--im-success)' }}
+                  >
+                    {viceStatus === 'missing' ? t('viceStatusMissing') : t('viceStatusOk')}
+                  </div>
+                )}
+                <div>
+                  <button className="im-btn" onClick={openViceDownload}>{t('viceDownload')}</button>
+                </div>
               </div>
               <div className="im-field">
                 <label className="im-label">{t('setEmuHatariPath')}</label>

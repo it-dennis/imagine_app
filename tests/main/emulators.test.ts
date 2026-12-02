@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { mkdtemp, mkdir, writeFile, rm, readFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { autostartTarget, buildLaunchCommand, detectEmulators, emulatorFor, launchEmulator } from '../../src/main/services/emulators'
+import { VICE_DOWNLOAD_URL, autostartTarget, buildLaunchCommand, detectEmulators, emulatorFor, launchEmulator, resolveVice, explainSpawnError } from '../../src/main/services/emulators'
 
 const prefs = { vicePath: join('C:', 'vice', 'bin', 'x64sc.exe'), hatariPath: join('C:', 'hatari', 'hatari.exe') }
 
@@ -123,6 +123,86 @@ describe('detectEmulators', () => {
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe('explainSpawnError', () => {
+  const err = (code: string) => Object.assign(new Error(`spawn x64sc.exe ${code}`), { code })
+  it('explains a Windows application-control block', () => {
+    expect(explainSpawnError('vice', err('UNKNOWN'), 'win32')).toMatch(/Smart App Control/)
+  })
+  it('stays plain for other errors and platforms', () => {
+    expect(explainSpawnError('vice', err('ENOENT'), 'win32')).not.toMatch(/Smart App Control/)
+    expect(explainSpawnError('hatari', err('UNKNOWN'), 'linux')).toBe('Could not start hatari: spawn x64sc.exe UNKNOWN')
+  })
+})
+
+describe('resolveVice', () => {
+  async function tree(files: string[]) {
+    const root = await mkdtemp(join(tmpdir(), 'imagine-vice-'))
+    for (const f of files) {
+      await mkdir(join(root, ...f.split('/').slice(0, -1)), { recursive: true })
+      await writeFile(join(root, ...f.split('/')), '')
+    }
+    return root
+  }
+  const win = (roots: string[]) => ({ platform: 'win32' as const, env: {}, roots })
+
+  it('ranks version folders numerically: 3.10 beats 3.9', async () => {
+    const root = await tree(['GTK3VICE-3.9-win64/bin/x64sc.exe', 'GTK3VICE-3.10-win64/bin/x64sc.exe'])
+    try {
+      const { vicePath } = await detectEmulators(win([root]))
+      expect(vicePath).toBe(join(root, 'GTK3VICE-3.10-win64', 'bin', 'x64sc.exe'))
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps a saved path that still exists', async () => {
+    const root = await tree(['mine/x64sc.exe', 'GTK3VICE-3.10-win64/bin/x64sc.exe'])
+    try {
+      const saved = join(root, 'mine', 'x64sc.exe')
+      expect(await resolveVice(saved, win([root]))).toEqual({ status: 'configured', path: saved })
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('detects an install when nothing is saved', async () => {
+    const root = await tree(['GTK3VICE-3.10-win64/bin/x64sc.exe'])
+    try {
+      expect(await resolveVice('', win([root]))).toEqual({
+        status: 'detected',
+        path: join(root, 'GTK3VICE-3.10-win64', 'bin', 'x64sc.exe'),
+      })
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('replaces a stale saved path with a detected install', async () => {
+    const root = await tree(['GTK3VICE-3.10-win64/bin/x64sc.exe'])
+    try {
+      const r = await resolveVice(join(root, 'uninstalled', 'x64sc.exe'), win([root]))
+      expect(r.status).toBe('detected')
+      expect(r.path).toBe(join(root, 'GTK3VICE-3.10-win64', 'bin', 'x64sc.exe'))
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('reports missing when the saved path is gone and nothing is installed', async () => {
+    const root = await tree(['unrelated/readme.txt'])
+    try {
+      expect(await resolveVice(join(root, 'gone', 'x64sc.exe'), win([root]))).toEqual({ status: 'missing' })
+      expect(await resolveVice(undefined, win([root]))).toEqual({ status: 'missing' })
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('points at the official VICE site', () => {
+    expect(new URL(VICE_DOWNLOAD_URL).origin).toBe('https://vice-emu.sourceforge.io')
   })
 })
 

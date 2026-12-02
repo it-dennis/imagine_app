@@ -39,6 +39,8 @@ contextBridge.exposeInMainWorld('imagineAPI', {
   emulator: {
     launch: (opts: unknown) => ipcRenderer.invoke('emu:launch', opts),
     detect: () => ipcRenderer.invoke('emu:detect'),
+    viceStatus: (configured: string) => ipcRenderer.invoke('emu:viceStatus', configured),
+    openViceDownload: () => ipcRenderer.invoke('emu:openViceDownload'),
     onDiskChanged: (cb: (diskId: string) => void) => {
       const handler = (_e: unknown, diskId: string) => cb(diskId)
       ipcRenderer.on('emu:diskChanged', handler)
