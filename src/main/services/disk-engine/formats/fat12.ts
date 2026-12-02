@@ -1,5 +1,6 @@
 import type { DiskFile, DiskFormat, System } from '../../../../shared/types'
-import type { DiskFormatPlugin, DiskInfo, FormatOpts, SourceFile, WriteTarget } from '../types'
+import type { DiskFormatPlugin, DiskInfo, FileRef, FormatOpts, SourceFile, WriteTarget } from '../types'
+import { isFatPath } from '../../../../shared/fat-names'
 
 export interface Fat12Geometry {
   bytesPerSector: number
@@ -12,6 +13,10 @@ export interface Fat12Geometry {
   sectorsPerFat: number
   sectorsPerTrack: number
   heads: number
+  /** DOS 4 and later keep serial number and volume name in the boot sector too; the Atari ST does not. */
+  extendedBootRecord?: boolean
+  /** Atari ST: boot sector bytes 8-10 are a serial number TOS uses to notice that the disk was swapped. */
+  atariSerial?: boolean
 }
 
 interface Layout extends Fat12Geometry {
@@ -27,6 +32,8 @@ const EOF_MIN = 0xff8
 const BAD = 0xff7
 const ATTR_DIR = 0x10
 const ATTR_VOLUME = 0x08
+const ATTR_ARCHIVE = 0x20
+const ATTR_LFN = 0x0f
 
 function isEndOfChain(v: number): boolean {
   return v >= EOF_MIN
@@ -94,108 +101,187 @@ function writeFatEntry(buf: Buffer, layout: Layout, cluster: number, value: numb
   }
 }
 
+/** Upper case for ASCII only; other bytes of foreign disks (code page names) stay as they are. */
+const asciiUpper = (s: string): string => s.replace(/[a-z]/g, (c) => c.toUpperCase())
+
 function nameToShortEntry(name: string): Buffer {
   const buf = Buffer.alloc(11, 0x20)
-  const upper = name.toUpperCase()
+  const upper = asciiUpper(name)
   const dot = upper.lastIndexOf('.')
-  const base = (dot === -1 ? upper : upper.slice(0, dot)).slice(0, 8)
-  const ext = (dot === -1 ? '' : upper.slice(dot + 1)).slice(0, 3)
-  for (let i = 0; i < base.length; i++) buf[i] = base.charCodeAt(i)
-  for (let i = 0; i < ext.length; i++) buf[8 + i] = ext.charCodeAt(i)
+  buf.write(dot === -1 ? upper : upper.slice(0, dot), 0, 8, 'latin1')
+  if (dot !== -1) buf.write(upper.slice(dot + 1), 8, 3, 'latin1')
   return buf
 }
 
-function shortEntryToName(buf: Buffer): string {
-  const base = buf.subarray(0, 8).toString('ascii').trim()
-  const ext = buf.subarray(8, 11).toString('ascii').trim()
+function shortEntryToName(raw: Buffer): string {
+  const bytes = Buffer.from(raw)
+  if (bytes[0] === 0x05) bytes[0] = 0xe5 // 0xE5 as a first character is stored as 0x05
+  const base = bytes.toString('latin1', 0, 8).replace(/ +$/, '')
+  const ext = bytes.toString('latin1', 8, 11).replace(/ +$/, '')
   return ext ? `${base}.${ext}` : base
 }
 
-interface AbsEntry {
+interface Entry {
   absOffset: number
+  /** Slots of the long file name belonging to this entry; they go away together with it. */
+  lfnOffsets: number[]
   name: string
   attr: number
   cluster: number
   size: number
-  path: string
 }
 
-function* iterateDirectory(
-  buf: Buffer,
-  layout: Layout,
-  region: { fixedOffset?: number; fixedLength?: number; startCluster?: number },
-  prefix: string,
-): Generator<AbsEntry> {
-  if (region.fixedOffset !== undefined) {
-    const end = region.fixedOffset + region.fixedLength!
-    for (let eOff = region.fixedOffset; eOff < end; eOff += 32) {
-      const first = buf[eOff]
-      if (first === 0x00) return
-      const entry = readEntryAt(buf, eOff, prefix)
-      if (entry) {
-        yield entry
-        if (entry.attr & ATTR_DIR) yield* iterateDirectory(buf, layout, { startCluster: entry.cluster }, entry.path)
-      }
-    }
+const isDirectory = (e: Entry): boolean => (e.attr & ATTR_DIR) !== 0
+
+/** The clusters of a chain in order; stops at the end mark, at bad values and at loops. */
+function chain(buf: Buffer, layout: Layout, start: number): number[] {
+  const result: number[] = []
+  const visited = new Set<number>()
+  let cluster = start
+  while (cluster >= 2 && cluster < layout.totalClusters + 2 && !visited.has(cluster)) {
+    visited.add(cluster)
+    result.push(cluster)
+    cluster = readFatEntry(buf, layout, cluster)
+  }
+  return result
+}
+
+/** Offsets of all 32-byte slots of a directory. Cluster 0 stands for the root directory. */
+function directorySlots(buf: Buffer, layout: Layout, dirCluster: number): number[] {
+  const slots: number[] = []
+  if (dirCluster === 0) {
+    for (let o = layout.rootDirOffset; o < layout.rootDirOffset + layout.rootDirBytes; o += 32) slots.push(o)
   } else {
-    let cluster = region.startCluster!
-    const visited = new Set<number>()
-    outer: while (cluster >= 2 && !isEndOfChain(cluster) && cluster !== BAD && !visited.has(cluster)) {
-      visited.add(cluster)
-      const base = clusterOffset(layout, cluster)
-      for (let eOff = base; eOff < base + layout.clusterBytes; eOff += 32) {
-        const first = buf[eOff]
-        if (first === 0x00) break outer
-        const entry = readEntryAt(buf, eOff, prefix)
-        if (entry) {
-          yield entry
-          if (entry.attr & ATTR_DIR) yield* iterateDirectory(buf, layout, { startCluster: entry.cluster }, entry.path)
-        }
-      }
-      cluster = readFatEntry(buf, layout, cluster)
+    for (const c of chain(buf, layout, dirCluster)) {
+      const base = clusterOffset(layout, c)
+      for (let o = base; o < base + layout.clusterBytes; o += 32) slots.push(o)
     }
   }
+  return slots
 }
 
-function readEntryAt(buf: Buffer, eOff: number, prefix: string): AbsEntry | null {
-  const first = buf[eOff]
-  if (first === 0xe5) return null
-  const attr = buf[eOff + 11]
-  if (attr === 0x0f || attr & ATTR_VOLUME) return null
-  const name = shortEntryToName(buf.subarray(eOff, eOff + 11))
-  if (name === '.' || name === '..') return null
-  const cluster = buf.readUInt16LE(eOff + 26)
-  const size = buf.readUInt32LE(eOff + 28)
-  return { absOffset: eOff, name, attr, cluster, size, path: prefix ? `${prefix}/${name}` : name }
+function directoryEntries(buf: Buffer, layout: Layout, dirCluster: number): Entry[] {
+  const entries: Entry[] = []
+  let lfn: number[] = []
+  for (const o of directorySlots(buf, layout, dirCluster)) {
+    const first = buf[o]
+    if (first === 0x00) break
+    const attr = buf[o + 11]
+    if (first !== 0xe5 && attr === ATTR_LFN) {
+      lfn.push(o)
+      continue
+    }
+    const own = lfn
+    lfn = []
+    if (first === 0xe5 || attr & ATTR_VOLUME) continue
+    const name = shortEntryToName(buf.subarray(o, o + 11))
+    if (name === '.' || name === '..') continue
+    entries.push({ absOffset: o, lfnOffsets: own, name, attr, cluster: buf.readUInt16LE(o + 26), size: buf.readUInt32LE(o + 28) })
+  }
+  return entries
+}
+
+const findEntry = (buf: Buffer, layout: Layout, dirCluster: number, name: string): Entry | undefined =>
+  directoryEntries(buf, layout, dirCluster).find((e) => asciiUpper(e.name) === asciiUpper(name))
+
+const splitPath = (path: string): string[] => path.trim().split('/').filter((p) => p.length > 0)
+
+function resolveEntry(buf: Buffer, layout: Layout, path: string): { entry: Entry; dirCluster: number } {
+  const segments = splitPath(path)
+  const name = segments.pop()
+  let dirCluster = 0
+  for (const segment of segments) {
+    const folder = findEntry(buf, layout, dirCluster, segment)
+    if (!folder || !isDirectory(folder) || folder.cluster < 2) throw new Error(`File "${path}" not found.`)
+    dirCluster = folder.cluster
+  }
+  const entry = name ? findEntry(buf, layout, dirCluster, name) : undefined
+  if (!entry) throw new Error(`File "${path}" not found.`)
+  return { entry, dirCluster }
+}
+
+/** DOS time and date words for the directory entry (local time, 2 s resolution). */
+function stampDate(buf: Buffer, entryOffset: number, now: Date = new Date()): void {
+  const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)
+  const date = (Math.max(0, now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()
+  buf.writeUInt16LE(time, entryOffset + 22)
+  buf.writeUInt16LE(date, entryOffset + 24)
+}
+
+function fillEntry(buf: Buffer, offset: number, rawName: Buffer, attr: number, cluster: number, size: number): void {
+  buf.fill(0, offset, offset + 32)
+  rawName.copy(buf, offset)
+  buf[offset + 11] = attr
+  stampDate(buf, offset)
+  buf.writeUInt16LE(cluster, offset + 26)
+  buf.writeUInt32LE(size, offset + 28)
 }
 
 function readVolumeLabel(buf: Buffer, layout: Layout): string {
   for (let eOff = layout.rootDirOffset; eOff < layout.rootDirOffset + layout.rootDirBytes; eOff += 32) {
     if (buf[eOff] === 0x00) break
     if (buf[eOff] === 0xe5) continue
-    if (buf[eOff + 11] & ATTR_VOLUME) return shortEntryToName(buf.subarray(eOff, eOff + 11))
+    // long-name slots carry the volume bit too
+    if (buf[eOff + 11] !== ATTR_LFN && buf[eOff + 11] & ATTR_VOLUME) return buf.toString('latin1', eOff, eOff + 11).replace(/ +$/, '')
   }
   return ''
 }
 
-function allocateClusters(buf: Buffer, layout: Layout, count: number): number[] {
+/** Takes `count` free clusters and links them into one chain. */
+function allocateChain(buf: Buffer, layout: Layout, count: number): number[] {
   const result: number[] = []
   for (let c = 2; c < layout.totalClusters + 2 && result.length < count; c++) {
     if (readFatEntry(buf, layout, c) === FREE) result.push(c)
   }
   if (result.length < count) throw new Error('Disk is full.')
+  result.forEach((c, i) => writeFatEntry(buf, layout, c, i === result.length - 1 ? 0xfff : result[i + 1]))
   return result
 }
 
 function freeClusterChain(buf: Buffer, layout: Layout, startCluster: number): void {
-  let cluster = startCluster
-  const visited = new Set<number>()
-  while (cluster >= 2 && !isEndOfChain(cluster) && cluster !== BAD && !visited.has(cluster)) {
-    visited.add(cluster)
-    const next = readFatEntry(buf, layout, cluster)
-    writeFatEntry(buf, layout, cluster, FREE)
-    cluster = next
+  for (const c of chain(buf, layout, startCluster)) writeFatEntry(buf, layout, c, FREE)
+}
+
+/** A free slot in the directory. Sub-directories grow by a cluster when full; the root directory cannot. */
+function freeSlot(buf: Buffer, layout: Layout, dirCluster: number): number {
+  const slots = directorySlots(buf, layout, dirCluster)
+  const index = slots.findIndex((o) => buf[o] === 0x00 || buf[o] === 0xe5)
+  if (index >= 0) {
+    // Taking over the end mark: whatever follows must read as unused.
+    if (buf[slots[index]] === 0x00 && index + 1 < slots.length) buf[slots[index + 1]] = 0x00
+    return slots[index]
   }
+  if (dirCluster === 0) throw new Error('Root directory is full.')
+  const last = chain(buf, layout, dirCluster).pop()!
+  const [added] = allocateChain(buf, layout, 1)
+  const base = clusterOffset(layout, added)
+  buf.fill(0, base, base + layout.clusterBytes)
+  writeFatEntry(buf, layout, last, added)
+  return base
+}
+
+function createDirectory(buf: Buffer, layout: Layout, parent: number, name: string): number {
+  const slot = freeSlot(buf, layout, parent)
+  const [cluster] = allocateChain(buf, layout, 1)
+  const base = clusterOffset(layout, cluster)
+  buf.fill(0, base, base + layout.clusterBytes)
+  // "." points to the folder itself, ".." to its parent (0 for the root directory)
+  fillEntry(buf, base, Buffer.from('.          ', 'ascii'), ATTR_DIR, cluster, 0)
+  fillEntry(buf, base + 32, Buffer.from('..         ', 'ascii'), ATTR_DIR, parent, 0)
+  fillEntry(buf, slot, nameToShortEntry(name), ATTR_DIR, cluster, 0)
+  return cluster
+}
+
+/** Writes `data` into new clusters and returns the first one (0 for an empty file). */
+function storeData(buf: Buffer, layout: Layout, data: Buffer): number {
+  if (data.length === 0) return 0
+  const clusters = allocateChain(buf, layout, Math.ceil(data.length / layout.clusterBytes))
+  clusters.forEach((c, i) => {
+    const off = clusterOffset(layout, c)
+    buf.fill(0, off, off + layout.clusterBytes)
+    data.subarray(i * layout.clusterBytes, (i + 1) * layout.clusterBytes).copy(buf, off)
+  })
+  return clusters[0]
 }
 
 async function parse(buffer: Buffer): Promise<DiskInfo> {
@@ -214,98 +300,90 @@ async function parse(buffer: Buffer): Promise<DiskInfo> {
 
 async function listFiles(buffer: Buffer): Promise<DiskFile[]> {
   const layout = readLayout(buffer)
-  const entries = [...iterateDirectory(buffer, layout, { fixedOffset: layout.rootDirOffset, fixedLength: layout.rootDirBytes }, '')]
-  return entries.map((e) => {
-    const isDir = (e.attr & ATTR_DIR) !== 0
-    return {
-      name: e.name,
-      type: isDir ? 'DIR' : 'FILE',
-      sizeBytes: isDir ? 0 : e.size,
-      blocks: isDir ? 0 : e.size === 0 ? 0 : Math.ceil(e.size / layout.clusterBytes),
-      path: e.path,
+  const out: DiskFile[] = []
+  const seen = new Set<number>() // a damaged disk can link a folder into itself
+  const walk = (dirCluster: number, prefix: string, depth: number) => {
+    if (depth > 32) return
+    for (const e of directoryEntries(buffer, layout, dirCluster)) {
+      const path = prefix ? `${prefix}/${e.name}` : e.name
+      const isDir = isDirectory(e)
+      out.push({
+        name: e.name,
+        type: isDir ? 'DIR' : 'FILE',
+        sizeBytes: isDir ? 0 : e.size,
+        blocks: isDir ? 0 : Math.ceil(e.size / layout.clusterBytes),
+        path,
+      })
+      if (isDir && e.cluster >= 2 && !seen.has(e.cluster)) {
+        seen.add(e.cluster)
+        walk(e.cluster, path, depth + 1)
+      }
     }
-  })
-}
-
-function readClusterChainBytes(buf: Buffer, layout: Layout, startCluster: number, byteLength: number): Buffer {
-  if (startCluster < 2) return Buffer.alloc(0)
-  const chunks: Buffer[] = []
-  let cluster = startCluster
-  const visited = new Set<number>()
-  let remaining = byteLength
-  while (cluster >= 2 && !isEndOfChain(cluster) && cluster !== BAD && !visited.has(cluster) && remaining > 0) {
-    visited.add(cluster)
-    const off = clusterOffset(layout, cluster)
-    const take = Math.min(layout.clusterBytes, remaining)
-    chunks.push(buf.subarray(off, off + take))
-    remaining -= take
-    cluster = readFatEntry(buf, layout, cluster)
   }
-  return Buffer.concat(chunks)
+  walk(0, '', 0)
+  return out
 }
 
 async function readFile(buffer: Buffer, path: string): Promise<Buffer> {
   const layout = readLayout(buffer)
-  const target = path.trim()
-  for (const entry of iterateDirectory(
-    buffer,
-    layout,
-    { fixedOffset: layout.rootDirOffset, fixedLength: layout.rootDirBytes },
-    '',
-  )) {
-    if (entry.path === target && !(entry.attr & ATTR_DIR)) {
-      return readClusterChainBytes(buffer, layout, entry.cluster, entry.size)
-    }
-  }
-  throw new Error(`File "${path}" not found.`)
+  const { entry } = resolveEntry(buffer, layout, path)
+  if (isDirectory(entry)) throw new Error(`"${path}" is a folder.`)
+  const chunks = chain(buffer, layout, entry.cluster).map((c) => {
+    const off = clusterOffset(layout, c)
+    return buffer.subarray(off, off + layout.clusterBytes)
+  })
+  return Buffer.concat(chunks).subarray(0, entry.size)
 }
 
+/** `target.name` may be a path like "AUTO/START.PRG"; missing folders are created. */
 async function writeFile(buffer: Buffer, file: SourceFile, target: WriteTarget): Promise<Buffer> {
   const buf = Buffer.from(buffer)
   const layout = readLayout(buf)
-
-  let clusters: number[] = []
-  if (file.data.length > 0) {
-    const clusterCount = Math.ceil(file.data.length / layout.clusterBytes)
-    clusters = allocateClusters(buf, layout, clusterCount)
-    clusters.forEach((c, i) => {
-      const off = clusterOffset(layout, c)
-      const chunk = file.data.subarray(i * layout.clusterBytes, (i + 1) * layout.clusterBytes)
-      chunk.copy(buf, off)
-      writeFatEntry(buf, layout, c, i === clusters.length - 1 ? 0xfff : clusters[i + 1])
-    })
+  if (!isFatPath(target.name)) {
+    throw new Error(`"${target.name}" is not a valid name for this disk: up to 8 characters, a dot and up to 3, no spaces or umlauts. Folders are separated by "/".`)
   }
+  const segments = splitPath(target.name)
+  const name = segments.pop()!
 
-  let slotOffset = -1
-  for (let eOff = layout.rootDirOffset; eOff < layout.rootDirOffset + layout.rootDirBytes; eOff += 32) {
-    if (buf[eOff] === 0x00 || buf[eOff] === 0xe5) {
-      slotOffset = eOff
-      break
-    }
+  let dirCluster = 0
+  for (const segment of segments) {
+    const found = findEntry(buf, layout, dirCluster, segment)
+    if (found && !isDirectory(found)) throw new Error(`"${segment}" is a file, not a folder.`)
+    dirCluster = found ? found.cluster : createDirectory(buf, layout, dirCluster, segment)
   }
-  if (slotOffset === -1) throw new Error('Root directory is full.')
+  if (findEntry(buf, layout, dirCluster, name)) throw new Error(`"${target.name}" already exists.`)
 
-  nameToShortEntry(target.name).copy(buf, slotOffset)
-  buf[slotOffset + 11] = 0x20
-  buf.writeUInt16LE(clusters[0] ?? 0, slotOffset + 26)
-  buf.writeUInt32LE(file.data.length, slotOffset + 28)
-
+  const slot = freeSlot(buf, layout, dirCluster)
+  fillEntry(buf, slot, nameToShortEntry(name), ATTR_ARCHIVE, storeData(buf, layout, file.data), file.data.length)
   return buf
 }
 
-async function deleteFile(buffer: Buffer, fileName: string): Promise<Buffer> {
+/** Deletes a file or an empty folder, addressed by its full path. */
+async function deleteFile(buffer: Buffer, path: string): Promise<Buffer> {
   const buf = Buffer.from(buffer)
   const layout = readLayout(buf)
-  const target = fileName.trim().toUpperCase()
-
-  for (const entry of iterateDirectory(buf, layout, { fixedOffset: layout.rootDirOffset, fixedLength: layout.rootDirBytes }, '')) {
-    if (entry.name === target) {
-      if (entry.cluster >= 2) freeClusterChain(buf, layout, entry.cluster)
-      buf[entry.absOffset] = 0xe5
-      return buf
-    }
+  const { entry } = resolveEntry(buf, layout, path)
+  if (isDirectory(entry) && directoryEntries(buf, layout, entry.cluster).length > 0) {
+    throw new Error(`Folder "${path}" is not empty.`)
   }
-  throw new Error(`File "${fileName}" not found.`)
+  if (entry.cluster >= 2) freeClusterChain(buf, layout, entry.cluster)
+  for (const o of [...entry.lfnOffsets, entry.absOffset]) buf[o] = 0xe5
+  return buf
+}
+
+/** Replaces the contents of a file; its directory entry (name, long name, attributes) stays where it is. */
+async function replaceFile(buffer: Buffer, ref: FileRef, data: Buffer): Promise<Buffer> {
+  const buf = Buffer.from(buffer)
+  const layout = readLayout(buf)
+  const path = ref.path ?? ref.name
+  const { entry } = resolveEntry(buf, layout, path)
+  if (isDirectory(entry)) throw new Error(`"${path}" is a folder.`)
+  if (entry.cluster >= 2) freeClusterChain(buf, layout, entry.cluster)
+  buf.writeUInt16LE(storeData(buf, layout, data), entry.absOffset + 26)
+  buf.writeUInt32LE(data.length, entry.absOffset + 28)
+  buf[entry.absOffset + 11] |= ATTR_ARCHIVE
+  stampDate(buf, entry.absOffset)
+  return buf
 }
 
 async function format(geo: Fat12Geometry, opts: FormatOpts): Promise<Buffer> {
@@ -314,6 +392,7 @@ async function format(geo: Fat12Geometry, opts: FormatOpts): Promise<Buffer> {
   buf[1] = 0x3c
   buf[2] = 0x90
   buf.write('IMAGINE ', 3, 'ascii')
+  if (geo.atariSerial) buf.writeUIntLE(Math.floor(Math.random() * 0x100_0000), 8, 3)
   buf.writeUInt16LE(geo.bytesPerSector, 11)
   buf.writeUInt8(geo.sectorsPerCluster, 13)
   buf.writeUInt16LE(geo.reservedSectors, 14)
@@ -327,6 +406,14 @@ async function format(geo: Fat12Geometry, opts: FormatOpts): Promise<Buffer> {
   buf[510] = 0x55
   buf[511] = 0xaa
 
+  const label = asciiUpper(opts.label ?? '').replace(/[^ -~]/g, '_').slice(0, 11).padEnd(11, ' ')
+  if (geo.extendedBootRecord) {
+    buf[38] = 0x29
+    buf.writeUInt32LE(Math.floor(Math.random() * 0x1_0000_0000), 39) // volume serial number
+    buf.write(opts.label ? label : 'NO NAME    ', 43, 'ascii')
+    buf.write('FAT12   ', 54, 'ascii')
+  }
+
   const layout = layoutFromGeometry(geo)
   for (let copy = 0; copy < geo.fatCount; copy++) {
     const fatOffset = (geo.reservedSectors + copy * geo.sectorsPerFat) * geo.bytesPerSector
@@ -336,7 +423,7 @@ async function format(geo: Fat12Geometry, opts: FormatOpts): Promise<Buffer> {
   }
 
   if (opts.label) {
-    nameToShortEntry(opts.label).copy(buf, layout.rootDirOffset)
+    buf.write(label, layout.rootDirOffset, 'ascii')
     buf[layout.rootDirOffset + 11] = ATTR_VOLUME
   }
 
@@ -353,6 +440,7 @@ export function createFat12Plugin(id: DiskFormat, systems: System[], geometry: F
     readFile,
     writeFile,
     deleteFile,
+    replaceFile,
     format: (opts) => format(geometry, opts),
   }
 }
@@ -368,6 +456,7 @@ export const stPlugin = createFat12Plugin('st', ['atariST'], {
   sectorsPerFat: 5,
   sectorsPerTrack: 9,
   heads: 2,
+  atariSerial: true,
 })
 
 export const imgPlugin = createFat12Plugin('img', ['dos'], {
@@ -381,4 +470,5 @@ export const imgPlugin = createFat12Plugin('img', ['dos'], {
   sectorsPerFat: 9,
   sectorsPerTrack: 18,
   heads: 2,
+  extendedBootRecord: true,
 })

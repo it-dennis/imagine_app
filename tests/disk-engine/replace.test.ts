@@ -62,7 +62,7 @@ describe('D64 replaceFile', () => {
   })
 })
 
-describe.each<DiskFormat>(['st', 'img', 'adf', 'msa'])('%s replaceFile (delete + write fallback)', (format) => {
+describe.each<DiskFormat>(['st', 'img', 'adf', 'msa'])('%s replaceFile', (format) => {
   const plugin = getPlugin(format)
   it('replaces a root file and keeps its name', async () => {
     let disk = await plugin.format({ label: 'REPL' })
@@ -81,9 +81,13 @@ describe.each<DiskFormat>(['st', 'img', 'adf', 'msa'])('%s replaceFile (delete +
     expect((await readFileEntry(plugin, updated, other)).equals(payload(50, 2))).toBe(true)
   })
 
-  it('refuses files inside folders', async () => {
-    const disk = await plugin.format({ label: 'REPL' })
-    const fake = { name: 'IN.TXT', path: 'SUB/IN.TXT' }
-    await expect(replaceFileEntry(plugin, disk, fake, Buffer.alloc(1))).rejects.toThrow(/not found|folders/i)
+  it('replaces a file inside folders', async () => {
+    let disk = await plugin.format({ label: 'REPL' })
+    disk = await plugin.writeFile(disk, { name: 'SUB/DEEP/IN.TXT', data: payload(10, 1) }, { name: 'SUB/DEEP/IN.TXT', type: 'FILE' })
+    const ref = (await plugin.listFiles(disk)).find((f) => f.name === 'IN.TXT')!
+    const { buffer, file } = await replaceFileEntry(plugin, disk, ref, payload(3000, 2))
+    expect(file.path).toBe('SUB/DEEP/IN.TXT')
+    expect((await readFileEntry(plugin, buffer, file)).equals(payload(3000, 2))).toBe(true)
+    await expect(replaceFileEntry(plugin, buffer, { name: 'NO.TXT', path: 'SUB/NO.TXT' }, payload(1, 1))).rejects.toThrow(/not found/i)
   })
 })

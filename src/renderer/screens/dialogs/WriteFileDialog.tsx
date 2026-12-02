@@ -4,6 +4,7 @@ import { useUIStore } from '../../state/ui.store'
 import { useWorkspaceStore } from '../../state/workspace.store'
 import { Save, Close, FolderOpen } from '../../components/icons'
 import type { DiskFile, DiskFormat } from '../../../shared/types'
+import { toFatName } from '../../../shared/fat-names'
 
 const CBM_FORMATS: DiskFormat[] = ['d64', 'd71', 'd81']
 const CBM_FILE_TYPES: DiskFile['type'][] = ['PRG', 'SEQ', 'USR', 'REL']
@@ -26,7 +27,9 @@ export const WriteFileDialog: React.FC = () => {
       const picked = await window.imagineAPI.fs.pickFile()
       if (typeof picked === 'string') {
         setSource(picked)
-        if (!saveAs) setSaveAs(picked.split(/[\\/]/).pop()?.split('.')[0]?.toUpperCase() ?? '')
+        const base = picked.split(/[\\/]/).pop() ?? ''
+        // CBM names carry no extension; the other systems keep it
+        if (!saveAs) setSaveAs(isCbm ? base.split('.')[0].toUpperCase() : disk && ['st', 'msa', 'img'].includes(disk.format) ? toFatName(base) : base)
       }
     } catch {
       addToast({ intent: 'info', title: t('toastErrorTitle'), description: 'Datei-Dialog ist noch nicht angebunden (Main-Prozess IPC fehlt).' })

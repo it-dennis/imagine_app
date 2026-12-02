@@ -138,12 +138,19 @@ export function registerDiskHandlers(): void {
       const { path, format, system } = getOpenDisk(diskId)
       const plugin = getPlugin(format)
       const image = await readFile(path)
-      const clash = (await plugin.listFiles(image)).some((f) => (f.path ?? f.name).toUpperCase() === target.name.toUpperCase())
+      // "/AUTO//X" and "AUTO/X" are the same file on disks with folders; CBM names may contain "/" themselves
+      if (['adf', 'st', 'msa', 'img'].includes(format)) target = { ...target, name: target.name.split('/').filter(Boolean).join('/') }
+      const before = await plugin.listFiles(image)
+      const clash = before.some((f) => (f.path ?? f.name).toUpperCase() === target.name.toUpperCase())
       if (clash) throw new Error(`A file named "${target.name}" already exists on this disk.`)
       const buffer = await plugin.writeFile(image, { name: target.name, data: Buffer.from(dataBase64, 'base64') }, target)
       await writeFileAtomic(path, buffer)
       const disk = await buildVirtualDisk(diskId, path, format, system)
-      const file = disk.files.find((f) => (f.path ?? f.name).toUpperCase() === target.name.toUpperCase())!
+      // The new entry is the one that was not there before; formats may store the name differently than typed.
+      const key = (f: DiskFile) => `${f.path ?? f.name}|${f.startTrack ?? ''}|${f.startSector ?? ''}`
+      const known = new Set(before.map(key))
+      const file = disk.files.find((f) => f.type !== 'DIR' && !known.has(key(f)))
+      if (!file) throw new Error(`"${target.name}" was written but cannot be found on the disk. Please reopen the disk.`)
       return { disk, file }
     },
   )

@@ -118,6 +118,11 @@ export const msaPlugin: DiskFormatPlugin = {
     const { sectorsPerTrack, heads } = msaGeometry(buffer)
     return stToMsa(st, { sectorsPerTrack, heads })
   },
+  replaceFile: async (buffer, ref, data) => {
+    const st = await stPlugin.replaceFile!(msaToSt(buffer), ref, data)
+    const { sectorsPerTrack, heads } = msaGeometry(buffer)
+    return stToMsa(st, { sectorsPerTrack, heads })
+  },
   format: async (opts) => {
     const st = await stPlugin.format(opts)
     return stToMsa(st, STANDARD_GEOMETRY)

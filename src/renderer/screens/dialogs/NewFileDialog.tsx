@@ -6,6 +6,7 @@ import { useEditorStore } from '../../state/editor.store'
 import { newDocument, type EditorKind } from '../../lib/editor-doc'
 import { confirmDiscard } from '../../lib/editor-actions'
 import { Close } from '../../components/icons'
+import { isFatPath } from '../../../shared/fat-names'
 
 const CBM = ['c64', 'vic20', 'plus4', 'c128']
 
@@ -18,12 +19,15 @@ export const NewFileDialog: React.FC = () => {
   const [name, setName] = useState('')
 
   if (!disk) return null
-  const clash = disk.files.some((f) => (f.path ?? f.name).toUpperCase() === name.trim().toUpperCase())
+  const fat = ['st', 'msa', 'img'].includes(disk.format)
+  // CBM disks have no folders and allow "/" in names; elsewhere it separates folders
+  const trimmed = cbm ? name.trim() : name.trim().split('/').filter(Boolean).join('/')
+  const clash = disk.files.some((f) => (f.path ?? f.name).toUpperCase() === trimmed.toUpperCase())
+  const invalid = fat && trimmed !== '' && !isFatPath(trimmed)
   const maxLen = cbm ? 16 : 255
 
   const create = async () => {
-    const trimmed = name.trim()
-    if (!trimmed || clash) return
+    if (!trimmed || clash || invalid) return
     if (!(await confirmDiscard(t))) return
     useEditorStore.getState().open(newDocument(disk, trimmed, kind))
     setActiveTab(kind === 'basic' ? 'basic' : kind === 'asm' ? 'asm' : 'text')
@@ -57,13 +61,15 @@ export const NewFileDialog: React.FC = () => {
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') void create() }}
           />
+          {!cbm && <div className="im-text-3" style={{ fontSize: 'var(--im-fs-xs)' }}>{t(fat ? 'edPathHintFat' : 'edPathHint')}</div>}
+          {invalid && <div style={{ color: 'var(--im-danger)', fontSize: 'var(--im-fs-xs)' }}>{t('edNameNotFat')}</div>}
           {clash && <div style={{ color: 'var(--im-danger)', fontSize: 'var(--im-fs-xs)' }}>{t('edNameTaken')}</div>}
         </div>
       </div>
       <div className="im-dialog-footer">
         <button className="im-btn im-btn--ghost" onClick={closeDialog}>{t('btnCancel')}</button>
         <div className="im-grow" />
-        <button className="im-btn im-btn--primary" disabled={!name.trim() || clash} onClick={() => void create()}>{t('btnCreate')}</button>
+        <button className="im-btn im-btn--primary" disabled={!trimmed || clash || invalid} onClick={() => void create()}>{t('btnCreate')}</button>
       </div>
     </div>
   )
