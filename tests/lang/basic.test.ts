@@ -68,6 +68,12 @@ describe('ROM rules the tokenizer mirrors', () => {
     expect(tok('10 PRINT PI')).toBe(tok('10 print pi'))
     expect(tok('10 a=π')).toContain('ff')
   })
+
+  it('treats lowercase as the same letter inside quotes, after REM and in DATA', () => {
+    expect(tok('10 PRINT "HALLO"')).toBe(tok('10 print "hallo"'))
+    expect(tok('10 REM HALLO')).toBe(tok('10 rem hallo'))
+    expect(tok('10 DATA ABC,"DEF"')).toBe(tok('10 data abc,"def"'))
+  })
 })
 
 describe('lossless text form', () => {

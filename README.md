@@ -95,6 +95,9 @@ Double-click a file in the file list to open it in the matching editor, or use *
 **BASIC text format.** One line per BASIC line (`10 PRINT "HI"`). Bytes without a plain text form use `{name}` or `{$xx}`
 (`{clr}`, `{down}`, `{rvon}`, `{$93}` ...; the names match VICE's `petcat`). Keywords are recognised exactly like the
 machine does, so `TOTAL` becomes `TO` + `TAL`. The dialect follows the program's start address and can be changed per file.
+Upper and lower case input mean the same letter everywhere, also inside quotes, so the case you typed is not kept: a
+reopened file shows capitals. Shifted letters (capitals in the C64's lower/upper case mode) are written as `{$c1}` to
+`{$da}`.
 
 **Assembler syntax** (anything else is reported as an error with its line number):
 

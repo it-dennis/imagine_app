@@ -10,8 +10,16 @@ import { autostartTarget } from '../../src/main/services/emulators'
 
 // Runs assembled programs on a real C64 ROM in VICE and checks what appears on screen. This is the strongest
 // check available: the ROM LOADs and RUNs the file, so the SYS stub, the code and the disk image must all be
-// right. Skipped where VICE is not installed. Opt out with IMAGINE_SKIP_ROM=1 (it opens a window briefly).
-const VICE = ['C:/Program Files/Vice/x64sc.exe', 'C:/Program Files/GTK3VICE/x64sc.exe', '/usr/bin/x64sc'].find(existsSync)
+// right. Skipped where VICE is not installed or the system refuses to start it. IMAGINE_VICE_DIR picks another
+// install. Opt out with IMAGINE_SKIP_ROM=1 (it opens a window briefly).
+const viceDir = process.env['IMAGINE_VICE_DIR']
+const exe = process.platform === 'win32' ? 'x64sc.exe' : 'x64sc'
+const VICE = [
+  ...(viceDir ? [join(viceDir, exe)] : []),
+  'C:/Program Files/Vice/x64sc.exe', 'C:/Program Files/GTK3VICE/x64sc.exe', '/usr/bin/x64sc',
+].find(existsSync)
+// What Windows application control (Smart App Control, AppLocker) reports for a blocked binary.
+const BLOCKED = ['UNKNOWN', 'EACCES', 'EPERM']
 const SHOT_DIR = process.env['ROM_SHOTS']
 
 // A PNG screenshot of VICE's 384x272 frame: the C64 screen starts at (32,35) in this frame size, each
@@ -53,7 +61,7 @@ async function decodePng(buf: Buffer): Promise<Png> {
 }
 
 describe.skipIf(!VICE || process.env['IMAGINE_SKIP_ROM'])('assembled programs on a real C64 ROM', () => {
-  it('LOADs and RUNs the assembled file and the code does what it says', async () => {
+  it('LOADs and RUNs the assembled file and the code does what it says', async (ctx) => {
     const source = `.basic
         lda #2          ; red border
         sta $d020
@@ -80,7 +88,12 @@ msg:    .scr "hi"`
       await writeFile(image, disk)
       // the same target string the app uses for "save and run": image:name, so VICE must pick PROG, not the first file
       const r = spawnSync(VICE!, ['-warp', '-sounddev', 'dummy', '-limitcycles', '60000000', '-exitscreenshot', shot, '-autostart', autostartTarget(image, 'PROG')], { timeout: 90_000, cwd: dir })
-      expect(existsSync(shot), `VICE exit status ${r.status}`).toBe(true)
+      const code = (r.error as NodeJS.ErrnoException | undefined)?.code
+      if (code && BLOCKED.includes(code)) {
+        console.warn(`ROM run skipped: the system blocked ${VICE} (${code}). Set IMAGINE_VICE_DIR to a VICE that may start.`)
+        ctx.skip()
+      }
+      expect(existsSync(shot), `VICE exit status ${r.status} ${r.error?.message ?? ''}`).toBe(true)
       const png = await decodePng(await readFile(shot))
       if (SHOT_DIR) await writeFile(join(SHOT_DIR, 'rom-asm.png'), await readFile(shot))
 

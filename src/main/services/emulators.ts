@@ -116,7 +116,9 @@ export interface DetectOptions {
 const exists = (p: string) => access(p, constants.F_OK).then(() => true, () => false)
 
 function defaultRoots(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string[] {
-  const portable = [join(home, 'Downloads'), join(home, 'Desktop'), join(home, 'Documents')]
+  const documents = join(home, 'Documents')
+  // A collection folder such as Documents\Emulatoren\VICE is one level deeper than the other places.
+  const portable = [join(home, 'Downloads'), join(home, 'Desktop'), documents, join(documents, 'Emulatoren'), join(documents, 'Emulators')]
   if (platform === 'win32') {
     const drive = env.SystemDrive ?? 'C:'
     return [

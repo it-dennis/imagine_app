@@ -105,6 +105,16 @@ describe('detectEmulators', () => {
     }
   })
 
+  it('looks into an emulator collection folder under Documents', async () => {
+    const home = await tree(['Documents/Emulatoren/VICE/bin/x64sc.exe'])
+    try {
+      const found = await detectEmulators({ platform: 'win32', env: { ProgramFiles: join(home, 'none'), 'ProgramFiles(x86)': join(home, 'none'), SystemDrive: join(home, 'none') }, home })
+      expect(found.vicePath).toBe(join(home, 'Documents', 'Emulatoren', 'VICE', 'bin', 'x64sc.exe'))
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
   it('finds macOS app bundles', async () => {
     const root = await tree(['Hatari.app/Contents/MacOS/hatari'])
     try {
