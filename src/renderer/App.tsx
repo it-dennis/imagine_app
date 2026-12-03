@@ -21,7 +21,9 @@ import { useEditorStore } from './state/editor.store'
 import { isDirty } from './lib/editor-doc'
 import { reloadCurrent } from './lib/editor-actions'
 import { runMenuAction } from './lib/menu-actions'
-import { showViceMissing } from './lib/emulator-actions'
+import { showNoEmulator } from './lib/emulator-actions'
+import { EmulatorChooser } from './screens/dialogs/EmulatorChooser'
+import { EMULATOR_IDS } from '../shared/emulators'
 import { Check, Warning, Save } from './components/icons'
 
 const FULL_DIALOGS = ['newDisk', 'fileBrowser', 'iso', 'settings', 'about']
@@ -44,11 +46,12 @@ export const App: React.FC = () => {
     void (async () => {
       const prefs = usePrefsStore.getState()
       await prefs.hydrate()
-      await prefs.autodetect()
-      // Saved path gone or never found: point to the VICE download instead of failing silently later.
-      if ((await prefs.checkVice()) === 'missing') {
+      const states = await prefs.autodetect()
+      // Nothing at all installed: say so now instead of only when a start fails. A missing single emulator
+      // is not worth a hint here; it is named when a disk for it is started.
+      if (states && EMULATOR_IDS.every((id) => states[id].status === 'missing')) {
         await i18n.changeLanguage(usePrefsStore.getState().language) // the stored language may differ from the default
-        showViceMissing(t)
+        showNoEmulator(t)
       }
     })()
   }, [])
@@ -134,6 +137,8 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      <EmulatorChooser />
+
       {/* Toast stack */}
       {toasts.length > 0 && (
         <div style={{ position: 'absolute', bottom: 40, right: 20, display: 'flex', flexDirection: 'column', gap: 8, zIndex: 200 }}>
@@ -153,13 +158,18 @@ export const App: React.FC = () => {
                 <div className="im-toast-title">{toast.title}</div>
                 {toast.description && <div className="im-toast-text">{toast.description}</div>}
               </div>
-              {toast.action && (
-                <button
-                  className="im-btn im-btn--primary"
-                  onClick={(e) => { e.stopPropagation(); toast.action!.onClick() }}
-                >
-                  {toast.action.label}
-                </button>
+              {toast.actions && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {toast.actions.map((action) => (
+                    <button
+                      key={action.label}
+                      className="im-btn im-btn--primary"
+                      onClick={(e) => { e.stopPropagation(); action.onClick() }}
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+                </div>
               )}
               {toast.intent === 'danger' && (
                 <button

@@ -1,3 +1,5 @@
+import type { EmulatorChoice } from './emulators'
+
 export type System = 'c64' | 'vic20' | 'plus4' | 'c128' | 'amiga' | 'atariST' | 'dos' | 'msx' | 'cpc'
 export type DiskFormat = 'd64' | 'd71' | 'd81' | 'adf' | 'st' | 'msa' | 'img' | 'dsk' | 'iso'
 export type Theme = 'dark' | 'light' | 'system'
@@ -55,7 +57,9 @@ export interface Prefs {
   font: Font
   language: Language
   vicePath: string
+  denisePath: string
   hatariPath: string
+  emulatorChoice: EmulatorChoice
 }
 
 export interface Toast {
@@ -65,6 +69,6 @@ export interface Toast {
   description?: string
   progress?: number
   duration?: number
-  /** Optional button inside the toast (renderer only; never sent over IPC). */
-  action?: { label: string; onClick: () => void }
+  /** Optional buttons inside the toast (renderer only; never sent over IPC). */
+  actions?: { label: string; onClick: () => void }[]
 }

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { ActiveTab, DialogId, Toast } from '../../shared/types'
+import type { ActiveTab, DialogId, System, Toast } from '../../shared/types'
+import type { EmulatorId } from '../../shared/emulators'
 
 interface UIState {
   activeTab: ActiveTab
@@ -12,9 +13,13 @@ interface UIState {
   closeDialog: () => void
   addToast: (toast: Omit<Toast, 'id'>) => void
   removeToast: (id: string) => void
+  /** Open "which emulator?" question, if any. */
+  emulatorQuestion: { system: System; options: EmulatorId[]; answer: (id: EmulatorId | null) => void } | null
+  /** Asks the user; resolves null when they cancel. */
+  askEmulator: (system: System, options: EmulatorId[]) => Promise<EmulatorId | null>
 }
 
-export const useUIStore = create<UIState>((set) => ({
+export const useUIStore = create<UIState>((set, get) => ({
   activeTab: 'files',
   sidebarVisible: true,
   activeDialog: null,
@@ -31,4 +36,16 @@ export const useUIStore = create<UIState>((set) => ({
     if (duration > 0) setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), duration)
   },
   removeToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  emulatorQuestion: null,
+  askEmulator: (system, options) =>
+    new Promise((resolve) => {
+      get().emulatorQuestion?.answer(null) // a second start replaces the open question
+      set({
+        emulatorQuestion: {
+          system,
+          options,
+          answer: (id) => { set({ emulatorQuestion: null }); resolve(id) },
+        },
+      })
+    }),
 }))

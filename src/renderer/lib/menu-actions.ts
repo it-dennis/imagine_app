@@ -2,7 +2,8 @@ import type { TFunction } from 'i18next'
 import type { MenuAction } from '../../shared/types'
 import { useUIStore } from '../state/ui.store'
 import { usePrefsStore } from '../state/prefs.store'
-import { launchEmulator, openViceDownload } from './emulator-actions'
+import { downloadActions, launchEmulator } from './emulator-actions'
+import { EMULATOR_IDS, EMULATOR_NAMES } from '../../shared/emulators'
 import { assembleCurrent, saveAndRun, saveCurrent } from './editor-actions'
 
 /** Runs an action chosen in the native menu. Disk-dependent items are disabled in the menu while no disk is loaded. */
@@ -31,13 +32,13 @@ export async function runMenuAction(action: MenuAction, t: TFunction): Promise<v
     case 'emulatorDisk':  return launchEmulator(t, true)
     case 'emulatorBlank': return launchEmulator(t, false)
     case 'detectEmulators': {
-      const found = await usePrefsStore.getState().autodetect(true)
-      const names = [found.vicePath && 'VICE', found.hatariPath && 'Hatari'].filter(Boolean)
+      const states = await usePrefsStore.getState().autodetect()
+      const names = EMULATOR_IDS.filter((id) => states && states[id].status !== 'missing').map((id) => EMULATOR_NAMES[id])
       ui.addToast({
         intent: names.length ? 'success' : 'warning',
         title: t('emuDetectDone'),
         description: names.length ? t('emuDetected', { names: names.join(', ') }) : t('emuNotDetected'),
-        ...(found.vicePath ? {} : { action: { label: t('viceDownload'), onClick: openViceDownload } }),
+        ...(names.length ? {} : { actions: downloadActions(t, EMULATOR_IDS) }),
       })
       return
     }

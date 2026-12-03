@@ -1,3 +1,4 @@
+import type { EmulatorId, EmulatorPaths, EmulatorStates } from '../shared/emulators'
 import type { VirtualDisk, System, DiskFormat, DiskFile, Language, MenuAction } from '../shared/types'
 
 export {}
@@ -48,10 +49,9 @@ interface ImagineAPI {
     onMenuAction: (cb: (action: MenuAction) => void) => () => void
   }
   emulator: {
-    launch: (opts: { diskId?: string; system?: System; hasFiles?: boolean; program?: string }) => Promise<{ kind: 'vice' | 'hatari' }>
-    detect: () => Promise<{ vicePath?: string; hatariPath?: string }>
-    viceStatus: (configured: string) => Promise<{ status: 'configured' | 'detected' | 'missing'; path?: string }>
-    openViceDownload: () => Promise<void>
+    launch: (opts: { emulator: EmulatorId; diskId?: string; system?: System; hasFiles?: boolean; program?: string }) => Promise<{ emulator: EmulatorId; path: string; skipped: string[] }>
+    status: (saved: EmulatorPaths) => Promise<EmulatorStates>
+    openDownload: (id: EmulatorId) => Promise<void>
     onDiskChanged: (cb: (diskId: string) => void) => () => void
   }
   prefs: {

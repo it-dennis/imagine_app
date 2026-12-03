@@ -19,10 +19,13 @@ Supported formats: **Commodore** (`.d64`, `.d71`, `.d81` for C64, VIC-20, Plus/4
 - Create new, pre-formatted disk images via a guided wizard
 - Integrated hex viewer and a built-in editor (CodeMirror 6) for programming directly on the disk:
   - **CBM BASIC** V2 (C64/VIC-20), 3.5 (Plus/4) and 7.0 (C128). Programs are shown as text and saved back as real tokenized PRG files
-  - **6502 assembler** with a fixed, documented syntax; assembles to a PRG on the disk and can run it in VICE
+  - **6502 assembler** with a fixed, documented syntax; assembles to a PRG on the disk and can run it in an emulator
   - **Plain text** for any file on any disk (every byte survives a round trip)
   - Files that cannot be edited safely (for example BASIC followed by machine code) open read-only
-- Launch bundled emulators directly from the disk view (VICE, Hatari, UAE)
+- Start your own installed emulators from the disk view (none are bundled). Imagine finds them or you set the path under Settings → Emulator; if several fit a system it asks once and remembers:
+  - **VICE** — C64, VIC-20, Plus/4, C128
+  - **Denise** — C64, Amiga
+  - **Hatari** — Atari ST
 - Cloud sync via Google Drive, Dropbox, OneDrive, Nextcloud (WebDAV) and S3
 - Fully localised UI (English / German), easily extensible via i18next
 - Plugin architecture — new disk formats can be added without touching the core engine
@@ -52,7 +55,7 @@ Supported formats: **Commodore** (`.d64`, `.d71`, `.d81` for C64, VIC-20, Plus/4
   - `c1541` / `cbmconvert` — C64 image manipulation
   - `mtools` — FAT12 / DOS images
   - `xorriso` — ISO 9660 creation
-  - VICE, Hatari, FS-UAE — optional emulator integration
+  - VICE, Denise, Hatari — optional emulator integration
 
 ---
 
@@ -94,7 +97,7 @@ Double-click a file in the file list to open it in the matching editor, or use *
 | Shortcut | Action |
 |---|---|
 | Ctrl+S | Save the open file back into the disk image |
-| F5 | Save and run (BASIC), or assemble and run (assembler) in VICE |
+| F5 | Save and run (BASIC), or assemble and run (assembler) in an emulator |
 | F7 | Assemble |
 | Ctrl+Shift+N | New file |
 

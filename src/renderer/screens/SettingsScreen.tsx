@@ -2,9 +2,20 @@ import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUIStore } from '../state/ui.store'
 import { usePrefsStore } from '../state/prefs.store'
-import { openViceDownload } from '../lib/emulator-actions'
+import { downloadActions } from '../lib/emulator-actions'
+import { EMULATOR_IDS, EMULATOR_NAMES, PATH_KEYS, SYSTEM_NAMES, emulatorsFor, type EmulatorId, type EmulatorStates } from '../../shared/emulators'
+import type { System } from '../../shared/types'
 import { Settings, Close, Cpu, HardDrive, Cloud, Eye, Terminal, Code, Folder } from '../components/icons'
 import type { Theme, Accent, Font, Language } from '../../shared/types'
+
+const PLACEHOLDERS: Record<EmulatorId, string> = {
+  vice: '/usr/local/bin/x64sc',
+  denise: '/usr/local/bin/Denise',
+  hatari: '/usr/bin/hatari',
+}
+
+// Only systems that more than one emulator can run need a choice.
+const CHOICE_SYSTEMS = (Object.keys(SYSTEM_NAMES) as System[]).filter((system) => emulatorsFor(system).length > 1)
 
 type Category = 'general' | 'emulator' | 'storage' | 'cloud' | 'appearance' | 'shortcuts' | 'advanced'
 
@@ -21,26 +32,27 @@ const CATEGORIES: { id: Category; labelKey: string; Icon: React.FC<{ size?: numb
 export const SettingsScreen: React.FC = () => {
   const { t, i18n } = useTranslation()
   const closeDialog = useUIStore((s) => s.closeDialog)
-  const { theme, accent, font, language, vicePath, hatariPath, setTheme, setAccent, setFont, setLanguage, setVicePath, setHatariPath } = usePrefsStore()
+  const prefs = usePrefsStore()
+  const { theme, accent, font, language, vicePath, denisePath, hatariPath, emulatorChoice, setTheme, setAccent, setFont, setLanguage, setEmulatorPath, setEmulatorChoice } = prefs
   const [category, setCategory] = useState<Category>('general')
   const autodetect = usePrefsStore((s) => s.autodetect)
-  const checkVice = usePrefsStore((s) => s.checkVice)
+  const emulatorStatus = usePrefsStore((s) => s.emulatorStatus)
   const [detectMsg, setDetectMsg] = useState('')
-  const [viceStatus, setViceStatus] = useState<'configured' | 'detected' | 'missing' | null>(null)
+  const [states, setStates] = useState<EmulatorStates | null>(null)
 
   const runDetect = async () => {
-    const found = await autodetect(true)
-    const names = [found.vicePath && 'VICE', found.hatariPath && 'Hatari'].filter(Boolean)
+    const found = await autodetect()
+    const names = EMULATOR_IDS.filter((id) => found && found[id].status !== 'missing').map((id) => EMULATOR_NAMES[id])
     setDetectMsg(names.length ? t('emuDetected', { names: names.join(', ') }) : t('emuNotDetected'))
-    setViceStatus(await checkVice())
+    setStates(await emulatorStatus())
   }
 
-  // Shows whether the saved VICE path actually works, not just that one is saved.
+  // Shows whether the saved paths actually work. Never changes them, so typing a path is not interrupted.
   useEffect(() => {
     let alive = true
-    void checkVice().then((s) => { if (alive) setViceStatus(s) })
+    void emulatorStatus().then((s) => { if (alive) setStates(s) })
     return () => { alive = false }
-  }, [vicePath, checkVice])
+  }, [vicePath, denisePath, hatariPath, emulatorStatus])
 
   const changeLanguage = (l: Language) => {
     setLanguage(l)
@@ -75,7 +87,7 @@ export const SettingsScreen: React.FC = () => {
           </ul>
         </div>
 
-        <div className="im-dialog-body im-grow" style={{ padding: 'var(--im-s-5)' }}>
+        <div className="im-dialog-body im-grow" style={{ padding: 'var(--im-s-5)', maxHeight: '60vh', overflowY: 'auto' }}>
           {category === 'general' && (
             <div className="im-field">
               <label className="im-label">{t('setLanguage')}</label>
@@ -118,38 +130,53 @@ export const SettingsScreen: React.FC = () => {
           )}
 
           {category === 'emulator' && (
-            <>
-              <div className="im-field">
-                <label className="im-label">{t('setEmuPath')}</label>
-                <div className="im-flex im-gap-2">
-                  <input className="im-input" value={vicePath} onChange={(e) => setVicePath(e.target.value)} placeholder="/usr/local/bin/x64sc" />
-                  <button className="im-btn" onClick={() => pickPath(setVicePath)}><Folder size={16} /></button>
-                </div>
-                <div className="im-text-3" style={{ fontSize: 'var(--im-fs-sm)' }}>{t('setEmuViceHint')}</div>
-                {viceStatus && (
-                  <div
-                    data-testid="vice-status"
-                    style={{ fontSize: 'var(--im-fs-sm)', color: viceStatus === 'missing' ? 'var(--im-warning)' : 'var(--im-success)' }}
-                  >
-                    {viceStatus === 'missing' ? t('viceStatusMissing') : t('viceStatusOk')}
+            <div className="im-flex-col im-gap-4">
+              {EMULATOR_IDS.map((id) => {
+                const path = prefs[PATH_KEYS[id]]
+                // "detected" while a path is typed means: that path does not work, another install exists
+                const works = states?.[id].status === 'configured' || (states?.[id].status === 'detected' && !path)
+                const name = EMULATOR_NAMES[id]
+                const download = downloadActions(t, [id])[0]
+                return (
+                  <div className="im-field" key={id}>
+                    <label className="im-label">{t('setEmuPathFor', { name })}</label>
+                    <div className="im-flex im-gap-2">
+                      <input className="im-input" data-testid={`emu-path-${id}`} value={path} onChange={(e) => setEmulatorPath(id, e.target.value)} placeholder={PLACEHOLDERS[id]} />
+                      <button className="im-btn" onClick={() => pickPath((p) => setEmulatorPath(id, p))}><Folder size={16} /></button>
+                    </div>
+                    {id === 'vice' && <div className="im-text-3" style={{ fontSize: 'var(--im-fs-sm)' }}>{t('setEmuViceHint')}</div>}
+                    {states && (
+                      <div data-testid={`emu-status-${id}`} style={{ fontSize: 'var(--im-fs-sm)', color: works ? 'var(--im-success)' : 'var(--im-warning)' }}>
+                        {t(works ? 'emuStatusOk' : 'emuStatusMissing', { name })}
+                      </div>
+                    )}
+                    {states && !works && (
+                      <div>
+                        <button className="im-btn" onClick={download.onClick}>{download.label}</button>
+                      </div>
+                    )}
                   </div>
-                )}
-                <div>
-                  <button className="im-btn" onClick={openViceDownload}>{t('viceDownload')}</button>
+                )
+              })}
+              {CHOICE_SYSTEMS.map((system) => (
+                <div className="im-field" key={system}>
+                  <label className="im-label">{t('setEmuChoice', { system: SYSTEM_NAMES[system] })}</label>
+                  <select
+                    className="im-select"
+                    data-testid={`emu-choice-${system}`}
+                    value={emulatorChoice[system] ?? ''}
+                    onChange={(e) => setEmulatorChoice(system, (e.target.value || null) as EmulatorId | null)}
+                  >
+                    <option value="">{t('setEmuAsk')}</option>
+                    {emulatorsFor(system).map((id) => <option key={id} value={id}>{EMULATOR_NAMES[id]}</option>)}
+                  </select>
                 </div>
-              </div>
-              <div className="im-field">
-                <label className="im-label">{t('setEmuHatariPath')}</label>
-                <div className="im-flex im-gap-2">
-                  <input className="im-input" value={hatariPath} onChange={(e) => setHatariPath(e.target.value)} placeholder="/usr/bin/hatari" />
-                  <button className="im-btn" onClick={() => pickPath(setHatariPath)}><Folder size={16} /></button>
-                </div>
-              </div>
+              ))}
               <div className="im-flex im-gap-2" style={{ alignItems: 'center' }}>
                 <button className="im-btn" onClick={runDetect}>{t('emuDetect')}</button>
                 {detectMsg && <span className="im-text-3" style={{ fontSize: 'var(--im-fs-sm)' }}>{detectMsg}</span>}
               </div>
-            </>
+            </div>
           )}
 
           {(category === 'storage' || category === 'cloud' || category === 'shortcuts' || category === 'advanced') && (

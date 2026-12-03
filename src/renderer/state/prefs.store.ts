@@ -1,30 +1,25 @@
 import { create } from 'zustand'
-import type { Theme, Accent, Font, Language } from '../../shared/types'
+import type { Theme, Accent, Font, Language, Prefs, System } from '../../shared/types'
+import { EMULATOR_IDS, PATH_KEYS, type EmulatorId, type EmulatorStates } from '../../shared/emulators'
 
-interface PersistedPrefs {
-  theme: Theme
-  accent: Accent
-  font: Font
-  language: Language
-  vicePath: string
-  hatariPath: string
-}
+type PersistedPrefs = Prefs
 
 interface PrefsState extends PersistedPrefs {
   setTheme: (t: Theme) => void
   setAccent: (a: Accent) => void
   setFont: (f: Font) => void
   setLanguage: (l: Language) => void
-  setVicePath: (p: string) => void
-  setHatariPath: (p: string) => void
+  setEmulatorPath: (id: EmulatorId, path: string) => void
+  /** Remembers which emulator runs a system; null asks again next time. */
+  setEmulatorChoice: (system: System, id: EmulatorId | null) => void
   hydrate: () => Promise<void>
-  /** Searches for installed emulators; fills empty paths, or replaces existing ones with `overwrite`. */
-  autodetect: (overwrite?: boolean) => Promise<{ vicePath?: string; hatariPath?: string }>
-  /** Checks that VICE is usable (also when the saved path went stale) and adopts a detected install. */
-  checkVice: () => Promise<'configured' | 'detected' | 'missing'>
+  /** Which emulators are usable right now. Does not change anything. */
+  emulatorStatus: () => Promise<EmulatorStates | null>
+  /** Same, and adopts found installs where the saved path is empty or gone. A working path is never replaced. */
+  autodetect: () => Promise<EmulatorStates | null>
 }
 
-const KEYS: (keyof PersistedPrefs)[] = ['theme', 'accent', 'font', 'language', 'vicePath', 'hatariPath']
+const KEYS: (keyof PersistedPrefs)[] = ['theme', 'accent', 'font', 'language', 'vicePath', 'denisePath', 'hatariPath', 'emulatorChoice']
 
 const DEFAULTS: PersistedPrefs = {
   theme: 'dark',
@@ -32,7 +27,9 @@ const DEFAULTS: PersistedPrefs = {
   font: 'modern',
   language: 'de',
   vicePath: '',
+  denisePath: '',
   hatariPath: '',
+  emulatorChoice: {},
 }
 
 // localStorage is only a synchronous first-paint cache; prefs.json in userData (via IPC) is the source of truth.
@@ -52,34 +49,42 @@ export const usePrefsStore = create<PrefsState>((set, get) => ({
   font:     load('im.font',     DEFAULTS.font),
   language: load('im.language', DEFAULTS.language),
   vicePath: load('im.vicePath', DEFAULTS.vicePath),
+  denisePath: load('im.denisePath', DEFAULTS.denisePath),
   hatariPath: load('im.hatariPath', DEFAULTS.hatariPath),
+  emulatorChoice: load('im.emulatorChoice', DEFAULTS.emulatorChoice),
   setTheme:    (theme)    => { persist('theme', theme);       set({ theme }) },
   setAccent:   (accent)   => { persist('accent', accent);     set({ accent }) },
   setFont:     (font)     => { persist('font', font);         set({ font }) },
   setLanguage: (language) => { persist('language', language); set({ language }) },
-  setVicePath: (vicePath) => { persist('vicePath', vicePath); set({ vicePath }) },
-  setHatariPath: (hatariPath) => { persist('hatariPath', hatariPath); set({ hatariPath }) },
+  setEmulatorPath: (id, path) => {
+    const key = PATH_KEYS[id]
+    persist(key, path)
+    set({ [key]: path })
+  },
+  setEmulatorChoice: (system, id) => {
+    const emulatorChoice = { ...get().emulatorChoice }
+    if (id) emulatorChoice[system] = id
+    else delete emulatorChoice[system]
+    persist('emulatorChoice', emulatorChoice)
+    set({ emulatorChoice })
+  },
 
-  autodetect: async (overwrite = false) => {
+  emulatorStatus: async () => {
     try {
-      const found = await window.imagineAPI.emulator.detect()
-      const { vicePath, hatariPath, setVicePath, setHatariPath } = get()
-      if (found.vicePath && (overwrite || !vicePath)) setVicePath(found.vicePath)
-      if (found.hatariPath && (overwrite || !hatariPath)) setHatariPath(found.hatariPath)
-      return found
+      const { vicePath, denisePath, hatariPath } = get()
+      return await window.imagineAPI.emulator.status({ vice: vicePath, denise: denisePath, hatari: hatariPath })
     } catch {
-      return {}
+      return null
     }
   },
 
-  checkVice: async () => {
-    try {
-      const { status, path } = await window.imagineAPI.emulator.viceStatus(get().vicePath)
-      if (status === 'detected' && path) get().setVicePath(path)
-      return status
-    } catch {
-      return 'missing'
+  autodetect: async () => {
+    const states = await get().emulatorStatus()
+    for (const id of EMULATOR_IDS) {
+      const found = states?.[id]
+      if (found?.status === 'detected' && found.path) get().setEmulatorPath(id, found.path)
     }
+    return states
   },
 
   hydrate: async () => {

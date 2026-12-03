@@ -4,13 +4,15 @@ import { constants } from 'fs'
 import { homedir } from 'os'
 import { delimiter, dirname, extname, join } from 'path'
 import type { System } from '../../shared/types'
-
-export type EmulatorKind = 'vice' | 'hatari'
-
-export interface EmulatorPrefs {
-  vicePath?: string
-  hatariPath?: string
-}
+import {
+  EMULATOR_IDS,
+  EMULATOR_NAMES,
+  SYSTEM_NAMES,
+  emulatorsFor,
+  type EmulatorId,
+  type EmulatorPaths,
+  type EmulatorStates,
+} from '../../shared/emulators'
 
 export interface LaunchRequest {
   system: System
@@ -18,12 +20,12 @@ export interface LaunchRequest {
   diskPath?: string
   /** Whether the image holds at least one file (autostart needs one). */
   hasFiles?: boolean
-  /** Name of the file to run; without it VICE starts the first program on the disk. */
+  /** Name of the file to run; without it the emulator starts the first program on the disk. */
   program?: string
 }
 
 export interface LaunchCommand {
-  kind: EmulatorKind
+  emulator: EmulatorId
   command: string
   args: string[]
 }
@@ -36,11 +38,7 @@ const VICE_BINARY: Partial<Record<System, string>> = {
   c128: 'x128',
 }
 
-export function emulatorFor(system: System): EmulatorKind {
-  if (system in VICE_BINARY) return 'vice'
-  if (system === 'atariST') return 'hatari'
-  throw new Error(`No emulator integration for this system yet (${system}).`)
-}
+const SAFE_PROGRAM_NAME = /^[A-Za-z0-9 _.+-]{1,16}$/
 
 /**
  * "image:name" makes VICE load that file instead of the first one. VICE converts the name from ASCII, where
@@ -48,61 +46,98 @@ export function emulatorFor(system: System): EmulatorKind {
  * Names with other characters cannot be passed reliably; then the first program starts.
  */
 export function autostartTarget(diskPath: string, program?: string): string {
-  if (program && /^[A-Za-z0-9 _.+-]{1,16}$/.test(program)) return `${diskPath}:${program.toLowerCase()}`
+  if (program && SAFE_PROGRAM_NAME.test(program)) return `${diskPath}:${program.toLowerCase()}`
   return diskPath
 }
 
-export function buildLaunchCommand(req: LaunchRequest, prefs: EmulatorPrefs): LaunchCommand {
-  const kind = emulatorFor(req.system)
-
-  if (kind === 'hatari') {
-    const command = prefs.hatariPath?.trim()
-    if (!command) throw new Error('Hatari path is not set. Configure it under Settings → Emulator.')
-    return { kind, command, args: req.diskPath ? ['--disk-a', req.diskPath] : [] }
-  }
-
-  const configured = prefs.vicePath?.trim()
-  if (!configured) throw new Error('VICE path is not set. Configure it under Settings → Emulator.')
-  const binary = VICE_BINARY[req.system]!
-  const command = binary === 'x64sc' ? configured : join(dirname(configured), binary + extname(configured))
-  if (!req.diskPath) return { kind, command, args: [] }
-  // -autostart runs the first program, which fails on an empty directory, so only attach (-8) then.
-  if (!req.hasFiles) return { kind, command, args: ['-8', req.diskPath] }
-  return { kind, command, args: ['-autostart', autostartTarget(req.diskPath, req.program)] }
+/**
+ * Same "image:name" syntax and the same lowercase rule for Denise (read from the 2.9 sources, cmd.cpp and
+ * petcii.h). Denise reads an all-digit name as the position on the disk, so such a name cannot be passed.
+ */
+export function deniseTarget(diskPath: string, program?: string): string {
+  return program && /^\d+$/.test(program) ? diskPath : autostartTarget(diskPath, program)
 }
 
-/**
- * Windows reports a binary blocked by Smart App Control / AppLocker as a bare UNKNOWN (or EACCES) spawn error.
- * Say what that usually means instead of showing the code.
- */
-export function explainSpawnError(kind: EmulatorKind, err: NodeJS.ErrnoException, platform: NodeJS.Platform = process.platform): string {
-  const base = `Could not start ${kind}: ${err.message}`
-  if (platform === 'win32' && (err.code === 'UNKNOWN' || err.code === 'EACCES' || err.code === 'EPERM')) {
+export function buildLaunchCommand(req: LaunchRequest, emulator: EmulatorId, path: string): LaunchCommand {
+  if (!emulatorsFor(req.system).includes(emulator)) {
+    throw new Error(`${EMULATOR_NAMES[emulator]} cannot run ${SYSTEM_NAMES[req.system]}.`)
+  }
+
+  if (emulator === 'hatari') {
+    return { emulator, command: path, args: req.diskPath ? ['--disk-a', req.diskPath] : [] }
+  }
+
+  if (emulator === 'denise') {
+    // Denise has no option to pick the machine; the attached image decides. Unknown options make it quit.
+    if (!req.diskPath) return { emulator, command: path, args: [] }
+    if (req.system === 'amiga') return { emulator, command: path, args: ['-attachDF0', req.diskPath] }
+    if (!req.hasFiles) return { emulator, command: path, args: ['-attach8', req.diskPath] }
+    return { emulator, command: path, args: [deniseTarget(req.diskPath, req.program)] }
+  }
+
+  const binary = VICE_BINARY[req.system]!
+  const command = binary === 'x64sc' ? path : join(dirname(path), binary + extname(path))
+  if (!req.diskPath) return { emulator, command, args: [] }
+  // -autostart runs the first program, which fails on an empty directory, so only attach (-8) then.
+  if (!req.hasFiles) return { emulator, command, args: ['-8', req.diskPath] }
+  return { emulator, command, args: ['-autostart', autostartTarget(req.diskPath, req.program)] }
+}
+
+/** Windows reports a binary blocked by Smart App Control / AppLocker as a bare UNKNOWN (or EACCES) spawn error. */
+const BLOCKED_CODES = ['UNKNOWN', 'EACCES', 'EPERM']
+
+/** Says what a blocked start usually means instead of showing only the code. */
+export function explainSpawnError(emulator: EmulatorId, err: NodeJS.ErrnoException, platform: NodeJS.Platform = process.platform): string {
+  const base = `Could not start ${EMULATOR_NAMES[emulator]}: ${err.message}`
+  if (platform === 'win32' && BLOCKED_CODES.includes(err.code ?? '')) {
     return `${base}. Windows may have blocked this program (Smart App Control or an application control policy, typical for unsigned downloads). Check Windows Security > App & browser control, or start the emulator once by hand.`
   }
   return base
 }
 
 /** Starts the emulator detached from Imagine. Resolves once it has spawned; `onExit` fires when it quits. */
-export async function launchEmulator(cmd: LaunchCommand, onExit?: () => void): Promise<void> {
+export async function launchEmulator(cmd: LaunchCommand, onExit?: () => void, spawnFn: typeof spawn = spawn): Promise<void> {
   try {
     await access(cmd.command, constants.F_OK)
   } catch {
     throw new Error(`Emulator not found: ${cmd.command}`)
   }
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(cmd.command, cmd.args, {
-      cwd: dirname(cmd.command),
-      detached: true,
-      stdio: 'ignore',
-    })
-    child.once('error', (err) => reject(new Error(explainSpawnError(cmd.kind, err))))
-    child.once('spawn', () => {
-      if (onExit) child.once('exit', onExit)
-      child.unref()
-      resolve()
-    })
+    const fail = (err: NodeJS.ErrnoException) => reject(new Error(explainSpawnError(cmd.emulator, err)))
+    // Some failures (UNKNOWN on Windows among them) are thrown by spawn itself instead of emitted.
+    try {
+      const child = spawnFn(cmd.command, cmd.args, { cwd: dirname(cmd.command), detached: true, stdio: 'ignore' })
+      child.once('error', fail)
+      child.once('spawn', () => {
+        if (onExit) child.once('exit', onExit)
+        child.unref()
+        resolve()
+      })
+    } catch (err) {
+      fail(err as NodeJS.ErrnoException)
+    }
   })
+}
+
+/**
+ * Tries several installs of one emulator in order, so a blocked or incomplete copy does not stop a working one.
+ * Returns the command that started and the ones that failed before it; throws the first failure if none starts.
+ */
+export async function launchFirstWorking(
+  commands: LaunchCommand[],
+  onExit?: () => void,
+  spawnFn?: typeof spawn,
+): Promise<{ started: LaunchCommand; skipped: LaunchCommand[] }> {
+  let firstError: unknown
+  for (let i = 0; i < commands.length; i++) {
+    try {
+      await launchEmulator(commands[i], onExit, spawnFn)
+      return { started: commands[i], skipped: commands.slice(0, i) }
+    } catch (err) {
+      firstError ??= err
+    }
+  }
+  throw firstError ?? new Error('No emulator install found.')
 }
 
 export interface DetectOptions {
@@ -145,7 +180,16 @@ function candidates(dir: string, binary: string, platform: NodeJS.Platform): str
   return list
 }
 
-async function findIn(roots: string[], binary: string, folder: RegExp, platform: NodeJS.Platform): Promise<string | undefined> {
+const SEARCH: Record<EmulatorId, { binaries: string[]; folder: RegExp }> = {
+  vice: { binaries: ['x64sc'], folder: /vice/i },
+  denise: { binaries: ['denise', 'Denise'], folder: /denise/i },
+  hatari: { binaries: ['hatari'], folder: /hatari/i },
+}
+
+async function findAll(roots: string[], id: EmulatorId, platform: NodeJS.Platform): Promise<string[]> {
+  const { binaries, folder } = SEARCH[id]
+  // keyed case-insensitively where the file system is, so one install is not listed twice
+  const found = new Map<string, string>()
   for (const root of roots) {
     const dirs = [root]
     try {
@@ -155,39 +199,54 @@ async function findIn(roots: string[], binary: string, folder: RegExp, platform:
       dirs.push(...matches.sort((a, b) => b.localeCompare(a, 'en', { numeric: true })))
     } catch { /* root does not exist */ }
     for (const dir of dirs) {
-      for (const c of candidates(dir, binary, platform)) if (await exists(c)) return c
+      for (const binary of binaries) {
+        for (const c of candidates(dir, binary, platform)) {
+          const key = platform === 'linux' ? c : c.toLowerCase()
+          if (!found.has(key) && (await exists(c))) found.set(key, c)
+        }
+      }
     }
   }
-  return undefined
+  return [...found.values()]
 }
 
-/** Official download page; it always lists the newest release, so no version is pinned here. */
-export const VICE_DOWNLOAD_URL = 'https://vice-emu.sourceforge.io/#download'
-
-export interface ViceStatus {
-  /** configured: the saved path works; detected: found an install (saved path empty or gone); missing: nothing usable. */
-  status: 'configured' | 'detected' | 'missing'
-  path?: string
+/** Official download pages; they always list the newest release, so no version is pinned here. */
+export const DOWNLOAD_URLS: Record<EmulatorId, string> = {
+  vice: 'https://vice-emu.sourceforge.io/#download',
+  denise: 'https://sourceforge.net/projects/deniseemu/files/',
+  hatari: 'https://www.hatari-emu.org/download.html',
 }
 
-/** Decides whether VICE is usable: the saved path if it still exists, else whatever detection finds. */
-export async function resolveVice(configured: string | undefined, opts: DetectOptions = {}): Promise<ViceStatus> {
-  const saved = configured?.trim()
-  if (saved && (await exists(saved))) return { status: 'configured', path: saved }
-  const { vicePath } = await detectEmulators(opts)
-  return vicePath ? { status: 'detected', path: vicePath } : { status: 'missing' }
-}
-
-/** Looks for VICE (x64sc) and Hatari on the PATH and in the usual install / unpack locations. */
-export async function detectEmulators(opts: DetectOptions = {}): Promise<EmulatorPrefs> {
+/** Every install of every emulator found on the PATH and in the usual install / unpack locations. */
+export async function detectInstalls(opts: DetectOptions = {}): Promise<Record<EmulatorId, string[]>> {
   const platform = opts.platform ?? process.platform
   const env = opts.env ?? process.env
   const pathDirs = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean)
   const roots = [...pathDirs, ...(opts.roots ?? defaultRoots(platform, env, opts.home ?? homedir()))]
-  const found: EmulatorPrefs = {}
-  const vicePath = await findIn(roots, 'x64sc', /vice/i, platform)
-  const hatariPath = await findIn(roots, 'hatari', /hatari/i, platform)
-  if (vicePath) found.vicePath = vicePath
-  if (hatariPath) found.hatariPath = hatariPath
-  return found
+  return {
+    vice: await findAll(roots, 'vice', platform),
+    denise: await findAll(roots, 'denise', platform),
+    hatari: await findAll(roots, 'hatari', platform),
+  }
+}
+
+/** The saved path (if it still exists) first, then every other install. */
+export async function installsOf(id: EmulatorId, saved: string | undefined, opts: DetectOptions = {}): Promise<string[]> {
+  const mine = saved?.trim()
+  const detected = (await detectInstalls(opts))[id]
+  if (!mine || !(await exists(mine))) return detected
+  return [mine, ...detected.filter((p) => p.toLowerCase() !== mine.toLowerCase())]
+}
+
+/** For each emulator: does the saved path still work, and if not, what would replace it? */
+export async function emulatorStates(saved: EmulatorPaths, opts: DetectOptions = {}): Promise<EmulatorStates> {
+  const detected = await detectInstalls(opts)
+  const states = {} as EmulatorStates
+  for (const id of EMULATOR_IDS) {
+    const mine = saved[id]?.trim()
+    if (mine && (await exists(mine))) states[id] = { status: 'configured', path: mine }
+    else if (detected[id].length) states[id] = { status: 'detected', path: detected[id][0] }
+    else states[id] = { status: 'missing' }
+  }
+  return states
 }
