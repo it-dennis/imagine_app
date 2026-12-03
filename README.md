@@ -1,4 +1,10 @@
+<p align="center">
+  <img src="images/imagine_logo.png" alt="Imagine ...all the BASICs — image builder, launcher, IDE" width="100%">
+</p>
+
 # Imagine
+
+*...all the BASICs*
 
 **Disk Image Engine for retro systems** — a cross-platform desktop application to create, inspect, and manipulate disk images for classic home computers and game consoles.
 
@@ -209,6 +215,8 @@ For collaboration requests, questions or feedback feel free to get in touch by e
 Imagine is free software, licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). The full license text is in the [`LICENSE`](LICENSE) file.
 
 Copyright (C) 2026 Dennis Rapp
+
+Imagine logo created by Dennis Rapp.
 
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
 
