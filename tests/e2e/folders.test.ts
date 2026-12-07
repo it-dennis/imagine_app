@@ -101,6 +101,8 @@ describe('files in folders (built app)', () => {
     await clickMenu('Datei', 'Neue Datei…')
     await page.locator('.im-dialog input.im-input').fill('S/Startup-Sequence')
     await page.screenshot({ path: join(SHOTS, 'f4-amiga-dialog.png') })
+    // the assembler is 6502 only, so an Amiga disk offers plain text and nothing else
+    expect(await page.locator('.im-dialog select option').evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value))).toEqual(['text'])
     await primary().click()
     await page.locator('[data-testid="code-editor"]').waitFor()
     await typeAndSave('echo hello')

@@ -4,27 +4,37 @@
    ============================================================ */
 
 :root {
-  /* ---------- COLOR: Neutral surfaces (warm dunkel) ---------- */
-  --im-bg-0:        #0e0d10;
-  --im-bg-1:        #15141a;
-  --im-bg-2:        #1d1c24;
-  --im-bg-3:        #26252e;
-  --im-bg-4:        #322f3c;
+  /* ---------- COLOR: Brand (taken from the Imagine logo) ---------- */
+  --im-brand-ink:    #041319;
+  --im-brand-cyan:   #00c2cb;
+  --im-brand-blue:   #009dfa;
+  --im-brand-violet: #5b77dc;
 
-  --im-line-soft:   #2a2934;
-  --im-line:        #3a3845;
-  --im-line-strong: #514e5f;
+  /* ---------- COLOR: Surfaces (shades of the brand ink) ---------- */
+  --im-bg-0:        var(--im-brand-ink);
+  --im-bg-1:        #071a22;
+  --im-bg-2:        #0b232d;
+  --im-bg-3:        #112e3a;
+  --im-bg-4:        #193c4a;
 
-  --im-text-1:      #ecebf0;
-  --im-text-2:      #b8b5c4;
-  --im-text-3:      #7f7c8c;
-  --im-text-4:      #56536a;
+  --im-line-soft:   #12303c;
+  --im-line:        #1f4352;
+  --im-line-strong: #346070;
 
-  /* ---------- COLOR: Accent (default = phosphor green) ---------- */
-  --im-accent:        #4adb83;
-  --im-accent-soft:   #4adb8322;
-  --im-accent-strong: #2cb867;
-  --im-accent-fg:     #062013;
+  --im-text-1:      #eaf6f8;
+  --im-text-2:      #b3ccd3;
+  --im-text-3:      #7a99a3;
+  --im-text-4:      #4f6d77;
+
+  /* ---------- COLOR: Accent (default = logo cyan) ---------- */
+  --im-accent:        var(--im-brand-cyan);
+  --im-accent-soft:   #00c2cb22;
+  --im-accent-strong: #009ca3;
+  --im-accent-fg:     var(--im-brand-ink);
+
+  /* ---------- COLOR: Syntax highlighting ---------- */
+  --im-syn-keyword:   var(--im-brand-violet);
+  --im-syn-function:  var(--im-brand-blue);
 
   /* ---------- COLOR: Retro palette ---------- */
   --im-c64-blue:    #4040e0;
@@ -37,10 +47,10 @@
   --im-spectrum-red:#e04050;
 
   /* ---------- COLOR: Semantic ---------- */
-  --im-success:     #4adb83;
+  --im-success:     var(--im-brand-cyan);
   --im-warning:     #ffb000;
   --im-danger:      #ff5470;
-  --im-info:        #58c4dc;
+  --im-info:        var(--im-brand-blue);
 
   /* ---------- TYPOGRAPHY ---------- */
   --im-font-ui:     "Inter", "Helvetica Neue", system-ui, sans-serif;
@@ -101,22 +111,24 @@
 }
 
 [data-theme="light"] {
-  --im-bg-0:        #f3f1ea;
-  --im-bg-1:        #fbf9f3;
+  --im-bg-0:        #eef6f7;
+  --im-bg-1:        #f8fcfc;
   --im-bg-2:        #ffffff;
-  --im-bg-3:        #ece9df;
-  --im-bg-4:        #ddd9cd;
-  --im-line-soft:   #e2dfd4;
-  --im-line:        #cdc8b8;
-  --im-line-strong: #a8a292;
-  --im-text-1:      #1a1815;
-  --im-text-2:      #4a463d;
-  --im-text-3:      #807a6d;
-  --im-text-4:      #a8a292;
-  --im-accent-fg:   #062013;
+  --im-bg-3:        #e1eef0;
+  --im-bg-4:        #cde1e5;
+  --im-line-soft:   #d7e8eb;
+  --im-line:        #b9d2d7;
+  --im-line-strong: #8badb5;
+  --im-text-1:      #041319;
+  --im-text-2:      #2d4a54;
+  --im-text-3:      #567480;
+  --im-text-4:      #8ba5ad;
+  --im-syn-keyword:  #3f58b8;
+  --im-syn-function: #006cad;
 }
 
-[data-accent="phosphor"] { --im-accent: #4adb83; --im-accent-soft: #4adb8322; --im-accent-strong: #2cb867; --im-accent-fg: #062013; }
+/* "imagine" is the default above. On the light theme the bright cyan is too faint for text, so it is darkened. */
+[data-theme="light"][data-accent="imagine"] { --im-accent: #00767c; --im-accent-soft: #00c2cb2e; --im-accent-strong: #005b60; --im-accent-fg: #ffffff; --im-success: #00767c; }
 [data-accent="amber"]    { --im-accent: #ffb000; --im-accent-soft: #ffb00022; --im-accent-strong: #d68f00; --im-accent-fg: #1a1100; }
 [data-accent="c64"]      { --im-accent: #6e6eff; --im-accent-soft: #6e6eff22; --im-accent-strong: #4040e0; --im-accent-fg: #ffffff; }
 [data-accent="neutral"]  { --im-accent: #b8b5c4; --im-accent-soft: #b8b5c422; --im-accent-strong: #807a6d; --im-accent-fg: #1a1815; }

@@ -49,6 +49,13 @@ describe('prefs store', () => {
     expect(store.getState().accent).toBe('amber')
   })
 
+  it('turns the former green default into the logo colours', async () => {
+    stubEnvironment({ accent: 'phosphor' })
+    const store = await freshStore()
+    await store.getState().hydrate()
+    expect(store.getState().accent).toBe('imagine')
+  })
+
   it('keeps working when the IPC bridge is unavailable', async () => {
     stubEnvironment({})
     vi.stubGlobal('window', {})

@@ -23,7 +23,7 @@ const KEYS: (keyof PersistedPrefs)[] = ['theme', 'accent', 'font', 'language', '
 
 const DEFAULTS: PersistedPrefs = {
   theme: 'dark',
-  accent: 'phosphor',
+  accent: 'imagine',
   font: 'modern',
   language: 'de',
   vicePath: '',
@@ -36,6 +36,8 @@ const DEFAULTS: PersistedPrefs = {
 const load = <T>(key: string, def: T): T => {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? def } catch { return def }
 }
+// The former green default "phosphor" was written to every profile on first start; it now means the logo colours.
+const currentAccent = (a: string): Accent => (a === 'phosphor' ? 'imagine' : (a as Accent))
 const cache = (key: string, val: unknown) => { try { localStorage.setItem(key, JSON.stringify(val)) } catch {} }
 
 const persist = <K extends keyof PersistedPrefs>(key: K, val: PersistedPrefs[K]) => {
@@ -45,7 +47,7 @@ const persist = <K extends keyof PersistedPrefs>(key: K, val: PersistedPrefs[K])
 
 export const usePrefsStore = create<PrefsState>((set, get) => ({
   theme:    load('im.theme',    DEFAULTS.theme),
-  accent:   load('im.accent',   DEFAULTS.accent),
+  accent:   currentAccent(load('im.accent', DEFAULTS.accent)),
   font:     load('im.font',     DEFAULTS.font),
   language: load('im.language', DEFAULTS.language),
   vicePath: load('im.vicePath', DEFAULTS.vicePath),
@@ -98,7 +100,8 @@ export const usePrefsStore = create<PrefsState>((set, get) => ({
         return
       }
       const patch = Object.fromEntries(known.map((k) => [k, stored[k]])) as Partial<PersistedPrefs>
-      for (const k of known) cache(`im.${k}`, stored[k])
+      if (patch.accent) patch.accent = currentAccent(patch.accent)
+      for (const k of known) cache(`im.${k}`, patch[k])
       set(patch)
     } catch {
       // IPC unavailable (e.g. plain browser dev): keep localStorage values.

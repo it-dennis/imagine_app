@@ -1,10 +1,10 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUIStore } from '../state/ui.store'
-import { Lockup } from '../components/logos'
+import { Logo } from '../components/logos'
 import { Close } from '../components/icons'
 
-const CREDITS = ['React', 'Electron', 'Zustand', 'i18next', 'Monaco Editor']
+const CREDITS = ['React', 'Electron', 'Zustand', 'i18next', 'CodeMirror']
 
 export const AboutScreen: React.FC = () => {
   const { t } = useTranslation()
@@ -18,7 +18,7 @@ export const AboutScreen: React.FC = () => {
       </div>
 
       <div className="im-dialog-body im-center" style={{ flexDirection: 'column', gap: 'var(--im-s-5)', padding: 'var(--im-s-8) var(--im-s-5)' }}>
-        <Lockup size={26} showTagline />
+        <Logo width={380} />
 
         <div className="im-flex-col im-gap-2" style={{ width: '100%', fontSize: 'var(--im-fs-sm)' }}>
           <div className="im-flex" style={{ justifyContent: 'space-between' }}>

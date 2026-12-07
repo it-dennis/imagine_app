@@ -46,7 +46,7 @@ export const NewFileDialog: React.FC = () => {
           <label className="im-label">{t('edFileKind')}</label>
           <select className="im-input" value={kind} onChange={(e) => setKind(e.target.value as EditorKind)}>
             {cbm && <option value="basic">{t('edKindBasic')}</option>}
-            <option value="asm">{t('edKindAsm')}</option>
+            {cbm && <option value="asm">{t('edKindAsm')}</option>}
             <option value="text">{t('edKindText')}</option>
           </select>
         </div>

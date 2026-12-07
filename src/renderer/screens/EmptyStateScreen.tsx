@@ -2,6 +2,7 @@ import React from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUIStore } from '../state/ui.store'
 import { FloppyPlus, FolderOpen, Disc } from '../components/icons'
+import { Logo } from '../components/logos'
 import type { DialogId } from '../../shared/types'
 
 export const EmptyStateScreen: React.FC = () => {
@@ -25,6 +26,8 @@ export const EmptyStateScreen: React.FC = () => {
 
   return (
     <div className="im-center im-grow" style={{ flexDirection: 'column', gap: 'var(--im-s-8)' }}>
+      <Logo width={560} />
+
       <div style={{ textAlign: 'center', maxWidth: 440 }}>
         <div style={{ fontSize: 'var(--im-fs-xl)', fontWeight: 600, marginBottom: 'var(--im-s-2)' }}>
           {t('emptyTitle')}

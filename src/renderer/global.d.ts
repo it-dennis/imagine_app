@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import type { EmulatorId, EmulatorPaths, EmulatorStates } from '../shared/emulators'
 import type { VirtualDisk, System, DiskFormat, DiskFile, Language, MenuAction } from '../shared/types'
 

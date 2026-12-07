@@ -111,7 +111,7 @@ export const SettingsScreen: React.FC = () => {
               <div className="im-field">
                 <label className="im-label">{t('setAccent')}</label>
                 <select className="im-select" value={accent} onChange={(e) => setAccent(e.target.value as Accent)}>
-                  <option value="phosphor">Phosphor</option>
+                  <option value="imagine">Imagine</option>
                   <option value="amber">Amber</option>
                   <option value="c64">C64</option>
                   <option value="amiga">Amiga</option>

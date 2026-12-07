@@ -62,6 +62,18 @@ describe('Imagine (built app)', () => {
     await page.screenshot({ path: join(SHOTS, '1-start.png') })
   })
 
+  it('shows the logo on the start screen', async () => {
+    await vi.waitFor(async () => expect(await page.locator('img.im-logo').evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBe(2000))
+  })
+
+  it('uses the colours of the logo', async () => {
+    const colours = await page.evaluate(() => {
+      const s = getComputedStyle(document.body)
+      return [s.backgroundColor, s.getPropertyValue('--im-accent').trim()]
+    })
+    expect(colours).toEqual(['rgb(4, 19, 25)', '#00c2cb'])
+  })
+
   it('creates a disk with the default settings and the file really exists', async () => {
     await page.locator('.im-action-card').first().click() // "New disk"
     const primary = page.locator('.im-dialog-footer .im-btn--primary')
@@ -112,6 +124,8 @@ describe('Imagine (built app)', () => {
 
     await clickMenu('Hilfe', 'Über Imagine')
     await page.locator('.im-dialog').waitFor({ state: 'visible' })
+    await vi.waitFor(async () => expect(await page.locator('img.im-logo').evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBe(2000))
+    await page.screenshot({ path: join(SHOTS, '5-about.png') })
   })
 
   it('disk menu items are disabled without a loaded disk', async () => {

@@ -696,10 +696,10 @@
   overflow-x: auto;
 }
 .tok-num   { color: var(--im-accent); }
-.tok-kw    { color: var(--im-c64-light); font-weight: 600; }
+.tok-kw    { color: var(--im-syn-keyword); font-weight: 600; }
 .tok-str   { color: var(--im-amiga-orng); }
 .tok-cmt   { color: var(--im-text-3); font-style: italic; }
-.tok-fn    { color: var(--im-msx-cyan); }
+.tok-fn    { color: var(--im-syn-function); }
 .tok-op    { color: var(--im-text-2); }
 .tok-addr  { color: var(--im-dos-amber); }
 

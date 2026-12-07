@@ -1,5 +1,7 @@
+/// <reference types="electron-vite/node" />
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'path'
+import appIcon from '../../images/imagine_favicon.png?asset'
 import { registerFsHandlers } from './ipc/fs'
 import { registerDiskHandlers } from './ipc/disk'
 import { registerPrefsHandlers } from './ipc/prefs'
@@ -16,7 +18,8 @@ function createWindow(): void {
     height: 820,
     minWidth: 900,
     minHeight: 600,
-    backgroundColor: '#15141a',
+    backgroundColor: '#041319',
+    icon: appIcon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       nodeIntegration: false,

@@ -21,6 +21,12 @@
   "build": {
     "appId": "dev.dennisrapp.imagine",
     "productName": "Imagine",
+    "icon": "images/imagine_favicon.png",
+    "files": [
+      "out/**/*",
+      "package.json",
+      "LICENSE"
+    ],
     "directories": {
       "output": "dist"
     },
