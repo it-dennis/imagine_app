@@ -42,7 +42,8 @@
       "target": [
         "nsis",
         "portable"
-      ]
+      ],
+      "artifactName": "${productName}-${version}-Setup.${ext}"
     },
     "mac": {
       "target": [
@@ -52,7 +53,19 @@
     "extraFiles": [
       "LICENSE",
       "THIRD-PARTY-NOTICES.txt"
-    ]
+    ],
+    "copyright": "Copyright © 2026 Dennis Rapp",
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "license": "LICENSE",
+      "shortcutName": "Imagine",
+      "deleteAppDataOnUninstall": false
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-Portable.${ext}"
+    }
   },
   "devDependencies": {
     "@types/node": "^20.12.0",

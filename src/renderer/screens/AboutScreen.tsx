@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUIStore } from '../state/ui.store'
 import { Logo } from '../components/logos'
@@ -9,6 +9,8 @@ const CREDITS = ['React', 'Electron', 'Zustand', 'i18next', 'CodeMirror']
 export const AboutScreen: React.FC = () => {
   const { t } = useTranslation()
   const closeDialog = useUIStore((s) => s.closeDialog)
+  const [version, setVersion] = useState('')
+  useEffect(() => { void window.imagineAPI.app.info().then((i) => setVersion(i.version)) }, [])
 
   return (
     <div className="im-dialog" style={{ minWidth: 420 }}>
@@ -23,7 +25,7 @@ export const AboutScreen: React.FC = () => {
         <div className="im-flex-col im-gap-2" style={{ width: '100%', fontSize: 'var(--im-fs-sm)' }}>
           <div className="im-flex" style={{ justifyContent: 'space-between' }}>
             <span className="im-text-3">{t('aboutVersion')}</span>
-            <span className="im-mono">0.1.0</span>
+            <span className="im-mono">{version}</span>
           </div>
           <div className="im-flex" style={{ justifyContent: 'space-between' }}>
             <span className="im-text-3">{t('aboutLicense')}</span>

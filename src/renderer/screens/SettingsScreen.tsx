@@ -5,7 +5,7 @@ import { usePrefsStore } from '../state/prefs.store'
 import { downloadActions } from '../lib/emulator-actions'
 import { EMULATOR_IDS, EMULATOR_NAMES, PATH_KEYS, SYSTEM_NAMES, emulatorsFor, type EmulatorId, type EmulatorStates } from '../../shared/emulators'
 import type { System } from '../../shared/types'
-import { Settings, Close, Cpu, HardDrive, Cloud, Eye, Terminal, Code, Folder } from '../components/icons'
+import { Settings, Close, Eye, Terminal, Folder } from '../components/icons'
 import type { Theme, Accent, Font, Language } from '../../shared/types'
 
 const PLACEHOLDERS: Record<EmulatorId, string> = {
@@ -17,16 +17,12 @@ const PLACEHOLDERS: Record<EmulatorId, string> = {
 // Only systems that more than one emulator can run need a choice.
 const CHOICE_SYSTEMS = (Object.keys(SYSTEM_NAMES) as System[]).filter((system) => emulatorsFor(system).length > 1)
 
-type Category = 'general' | 'emulator' | 'storage' | 'cloud' | 'appearance' | 'shortcuts' | 'advanced'
+type Category = 'general' | 'emulator' | 'appearance'
 
 const CATEGORIES: { id: Category; labelKey: string; Icon: React.FC<{ size?: number }> }[] = [
   { id: 'general',    labelKey: 'setGeneral',    Icon: Settings },
   { id: 'appearance', labelKey: 'setAppearance', Icon: Eye },
   { id: 'emulator',   labelKey: 'setEmulator',   Icon: Terminal },
-  { id: 'storage',    labelKey: 'setStorage',    Icon: HardDrive },
-  { id: 'cloud',      labelKey: 'setCloud',      Icon: Cloud },
-  { id: 'shortcuts',  labelKey: 'setShortcuts',  Icon: Code },
-  { id: 'advanced',   labelKey: 'setAdvanced',   Icon: Cpu },
 ]
 
 export const SettingsScreen: React.FC = () => {
@@ -179,11 +175,6 @@ export const SettingsScreen: React.FC = () => {
             </div>
           )}
 
-          {(category === 'storage' || category === 'cloud' || category === 'shortcuts' || category === 'advanced') && (
-            <div className="im-center im-text-3 im-grow" style={{ fontSize: 'var(--im-fs-sm)', height: '100%' }}>
-              {t('setNotImplemented', { category: t(CATEGORIES.find((c) => c.id === category)!.labelKey) })}
-            </div>
-          )}
         </div>
       </div>
 

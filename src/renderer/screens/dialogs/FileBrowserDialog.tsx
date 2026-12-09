@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUIStore } from '../../state/ui.store'
 import { useWorkspaceStore } from '../../state/workspace.store'
-import { FolderOpen, HardDrive, Cloud, Search, Close } from '../../components/icons'
+import { FolderOpen, HardDrive, Search, Close } from '../../components/icons'
 
 const DISK_EXTENSIONS = ['.d64', '.d71', '.d81', '.adf', '.st', '.msa', '.img', '.dsk', '.iso']
 
@@ -12,7 +12,7 @@ export const FileBrowserDialog: React.FC = () => {
   const addToast = useUIStore((s) => s.addToast)
   const { disks, setActiveDisk, addDisk } = useWorkspaceStore()
   const [query, setQuery] = useState('')
-  const [location, setLocation] = useState<'recent' | 'mac' | 'cloud'>('recent')
+  const [location, setLocation] = useState<'recent' | 'mac'>('recent')
 
   const filtered = disks.filter((d) => d.name.toLowerCase().includes(query.toLowerCase()))
 
@@ -46,9 +46,6 @@ export const FileBrowserDialog: React.FC = () => {
             </li>
             <li className={`im-list-item${location === 'mac' ? ' active' : ''}`} onClick={() => setLocation('mac')}>
               <HardDrive size={16} />{t('fbThisMac')}
-            </li>
-            <li className={`im-list-item${location === 'cloud' ? ' active' : ''}`} onClick={() => setLocation('cloud')}>
-              <Cloud size={16} />{t('fbCloud')}
             </li>
           </ul>
         </div>

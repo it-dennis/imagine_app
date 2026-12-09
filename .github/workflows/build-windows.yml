@@ -1,0 +1,30 @@
+# Builds the Windows installer and the portable exe on a clean GitHub runner and runs all tests first.
+# Start it by hand (Actions > Build Windows > Run workflow) or by pushing a tag such as v0.1.0.
+# It only uploads the files as workflow artifacts; it does not publish a release.
+name: Build Windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx tsc -p tsconfig.node.json --noEmit
+      - run: npx tsc -p tsconfig.web.json --noEmit
+      - run: npm test
+      - run: npm run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imagine-windows
+          path: |
+            dist/*-Setup.exe
+            dist/*-Portable.exe

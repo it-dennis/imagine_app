@@ -76,7 +76,6 @@
   "fbTitle": "Datei auswählen",
   "fbLocations": "Orte",
   "fbThisMac": "Dieser Computer",
-  "fbCloud": "Cloud-Speicher",
   "fbRecent": "Zuletzt verwendet",
   "fbSearch": "Suchen…",
   "fbName": "Name",
@@ -104,11 +103,7 @@
   "isoOutput": "Ausgabedatei",
   "setGeneral": "Allgemein",
   "setEmulator": "Emulator",
-  "setStorage": "Speicher",
-  "setCloud": "Cloud",
   "setAppearance": "Darstellung",
-  "setShortcuts": "Shortcuts",
-  "setAdvanced": "Erweitert",
   "setLanguage": "Sprache",
   "setTheme": "Erscheinungsbild",
   "setAccent": "Akzentfarbe",
@@ -257,6 +252,5 @@
   "hintPickForHex": "Wähle eine Datei in der Dateiliste, um sie im Hex-Viewer zu öffnen.",
   "hintBasicCbmOnly": "{{tab}} ist nur für Commodore-Disketten (C64, VIC-20, Plus/4, C128) verfügbar.",
   "hintAsmCbmOnly": "{{tab}} ist nur für Commodore-Disketten (6502-Maschinencode) verfügbar.",
-  "hintPickForView": "Wähle eine Datei in der Dateiliste, um sie hier anzuzeigen.",
-  "setNotImplemented": "{{category}} — noch nicht implementiert"
+  "hintPickForView": "Wähle eine Datei in der Dateiliste, um sie hier anzuzeigen."
 }

@@ -76,7 +76,6 @@
   "fbTitle": "Pick a file",
   "fbLocations": "Locations",
   "fbThisMac": "This computer",
-  "fbCloud": "Cloud storage",
   "fbRecent": "Recently used",
   "fbSearch": "Search…",
   "fbName": "Name",
@@ -104,11 +103,7 @@
   "isoOutput": "Output file",
   "setGeneral": "General",
   "setEmulator": "Emulator",
-  "setStorage": "Storage",
-  "setCloud": "Cloud",
   "setAppearance": "Appearance",
-  "setShortcuts": "Shortcuts",
-  "setAdvanced": "Advanced",
   "setLanguage": "Language",
   "setTheme": "Theme",
   "setAccent": "Accent color",
@@ -257,6 +252,5 @@
   "hintPickForHex": "Select a file in the file list to open it in the hex viewer.",
   "hintBasicCbmOnly": "{{tab}} is only available for Commodore disks (C64, VIC-20, Plus/4, C128).",
   "hintAsmCbmOnly": "{{tab}} is only available for Commodore disks (6502 machine code).",
-  "hintPickForView": "Select a file in the file list to show it here.",
-  "setNotImplemented": "{{category}} — not implemented yet"
+  "hintPickForView": "Select a file in the file list to show it here."
 }
