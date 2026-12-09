@@ -243,7 +243,7 @@ export function createCbmPlugin(g: CbmGeometry): DiskFormatPlugin {
     return entry
   }
 
-  return {
+  const plugin: DiskFormatPlugin = {
     id: g.id,
     systems: g.systems,
     capabilities: { read: true, write: true, format: true },
@@ -342,4 +342,28 @@ export function createCbmPlugin(g: CbmGeometry): DiskFormatPlugin {
       return g.format({ label: opts.label || 'UNTITLED', id: opts.id ?? randomDiskId() })
     },
   }
+
+  // Every operation on an existing image first checks that the file is complete. Longer images are fine:
+  // they carry error bytes or extra tracks, which are left alone.
+  const guard = (buffer: Buffer): void => {
+    if (buffer.length < g.totalBytes) {
+      throw new Error(
+        buffer.length === 0
+          ? 'The image file is empty.'
+          : `The ${g.id.toUpperCase()} image is incomplete: ${buffer.length} bytes, expected at least ${g.totalBytes}.`,
+      )
+    }
+  }
+  const guarded = (fn: (buffer: Buffer, ...rest: any[]) => Promise<any>) => async (buffer: Buffer, ...rest: any[]) => {
+    guard(buffer)
+    return fn(buffer, ...rest)
+  }
+  plugin.parse = guarded(plugin.parse)
+  plugin.listFiles = guarded(plugin.listFiles)
+  plugin.readFile = guarded(plugin.readFile)
+  plugin.readEntry = guarded(plugin.readEntry!)
+  plugin.writeFile = guarded(plugin.writeFile)
+  plugin.replaceFile = guarded(plugin.replaceFile!)
+  plugin.deleteFile = guarded(plugin.deleteFile)
+  return plugin
 }

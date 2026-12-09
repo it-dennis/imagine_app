@@ -2,7 +2,7 @@ import { ipcMain } from 'electron'
 import { randomUUID } from 'crypto'
 import { app } from 'electron'
 import { createHash } from 'crypto'
-import { readFile, writeFile as writeFileFs, stat } from 'fs/promises'
+import { readFile, stat } from 'fs/promises'
 import { getPlugin, formatFromPath, defaultSystemForFormat, creatableFormats, readFileEntry, replaceFileEntry } from '../services/disk-engine'
 import { defaultFolder, resolveFolder, sanitizeFileName, writeNewFile, writeFileAtomic } from '../services/disk-files'
 import { registerOpenDisk, getOpenDisk, removeOpenDisk } from '../services/disk-registry'
@@ -49,10 +49,16 @@ export function registerDiskHandlers(): void {
 
   ipcMain.handle('disk:open', async (_e, path: string) => {
     const format = formatFromPath(path)
+    getPlugin(format) // unsupported extensions (.dsk, .txt, …) fail here, before anything is registered
     const system = defaultSystemForFormat(format)
     const id = randomUUID()
     registerOpenDisk(id, { path, format, system })
-    return buildVirtualDisk(id, path, format, system)
+    try {
+      return await buildVirtualDisk(id, path, format, system)
+    } catch (err) {
+      removeOpenDisk(id) // an empty, truncated or damaged image must not stay registered as an open disk
+      throw err
+    }
   })
 
   ipcMain.handle(
@@ -79,7 +85,7 @@ export function registerDiskHandlers(): void {
       if (!plugin.capabilities.write) throw new Error(`Format "${format}" is read-only.`)
       const [buffer, sourceData] = await Promise.all([readFile(path), readFile(sourcePath)])
       const updated = await plugin.writeFile(buffer, { name: target.name, data: sourceData }, target)
-      await writeFileFs(path, updated)
+      await writeFileAtomic(path, updated)
       return buildVirtualDisk(diskId, path, format, system)
     },
   )
@@ -99,7 +105,7 @@ export function registerDiskHandlers(): void {
     const current = await readFile(path)
     const info = await plugin.parse(current)
     const updated = await plugin.format({ label: info.label })
-    await writeFileFs(path, updated)
+    await writeFileAtomic(path, updated)
     return buildVirtualDisk(diskId, path, format, system)
   })
 

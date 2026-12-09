@@ -8,15 +8,19 @@ import type { DiskFormatPlugin, DiskInfo } from '../types'
 const SECTOR = 2048
 const PVD_SECTOR = 16
 
-function readDirectory(buf: Buffer, extentLBA: number, dataLength: number, prefix: string, out: DiskFile[]): void {
+function readDirectory(
+  buf: Buffer, extentLBA: number, dataLength: number, prefix: string, out: DiskFile[], seen = new Set<number>(),
+): void {
+  if (seen.has(extentLBA)) return // a damaged image can link a folder into itself
+  seen.add(extentLBA)
   let pos = extentLBA * SECTOR
-  const end = pos + dataLength
+  const end = Math.min(pos + dataLength, buf.length)
   while (pos < end) {
     const sectorEnd = Math.ceil((pos + 1) / SECTOR) * SECTOR
     let p = pos
     while (p < sectorEnd) {
       const len = buf[p]
-      if (len === 0) break
+      if (len === 0 || len < 34 || p + len > buf.length) break // end of the sector, or a record that does not fit
       const flags = buf[p + 25]
       const nameLen = buf[p + 32]
       const nameBytes = buf.subarray(p + 33, p + 33 + nameLen)
@@ -35,7 +39,7 @@ function readDirectory(buf: Buffer, extentLBA: number, dataLength: number, prefi
           blocks: isDir ? 0 : Math.ceil(childLength / SECTOR),
           path,
         })
-        if (isDir) readDirectory(buf, childExtent, childLength, path, out)
+        if (isDir) readDirectory(buf, childExtent, childLength, path, out, seen)
       }
       p += len
     }
@@ -43,7 +47,20 @@ function readDirectory(buf: Buffer, extentLBA: number, dataLength: number, prefi
   }
 }
 
+/** Checks for the "CD001" signature of the primary volume descriptor and returns where the root directory is. */
+function readRoot(buffer: Buffer): { extent: number; length: number } {
+  const pvdOffset = PVD_SECTOR * SECTOR
+  if (buffer.length < pvdOffset + SECTOR) {
+    throw new Error(buffer.length === 0 ? 'The image file is empty.' : 'This is not an ISO 9660 image: the file is too small.')
+  }
+  if (buffer[pvdOffset] !== 1 || buffer.toString('ascii', pvdOffset + 1, pvdOffset + 6) !== 'CD001') {
+    throw new Error('This is not an ISO 9660 image: the volume descriptor is missing.')
+  }
+  return { extent: buffer.readUInt32LE(pvdOffset + 156 + 2), length: buffer.readUInt32LE(pvdOffset + 156 + 10) }
+}
+
 async function parse(buffer: Buffer): Promise<DiskInfo> {
+  readRoot(buffer)
   const pvdOffset = PVD_SECTOR * SECTOR
   const label = buffer.toString('ascii', pvdOffset + 40, pvdOffset + 72).trim()
   const totalSectors = buffer.readUInt32LE(pvdOffset + 80)
@@ -56,25 +73,22 @@ async function parse(buffer: Buffer): Promise<DiskInfo> {
 }
 
 async function listFiles(buffer: Buffer): Promise<DiskFile[]> {
-  const pvdOffset = PVD_SECTOR * SECTOR
-  const rootRecordOffset = pvdOffset + 156
-  const rootExtent = buffer.readUInt32LE(rootRecordOffset + 2)
-  const rootLength = buffer.readUInt32LE(rootRecordOffset + 10)
+  const root = readRoot(buffer)
   const out: DiskFile[] = []
-  readDirectory(buffer, rootExtent, rootLength, '', out)
+  readDirectory(buffer, root.extent, root.length, '', out)
   return out
 }
 
 function findRecord(buf: Buffer, extentLBA: number, dataLength: number, segments: string[]): { extent: number; length: number; isDir: boolean } | null {
   const [head, ...rest] = segments
   let pos = extentLBA * SECTOR
-  const end = pos + dataLength
+  const end = Math.min(pos + dataLength, buf.length)
   while (pos < end) {
     const sectorEnd = Math.ceil((pos + 1) / SECTOR) * SECTOR
     let p = pos
     while (p < sectorEnd) {
       const len = buf[p]
-      if (len === 0) break
+      if (len === 0 || len < 34 || p + len > buf.length) break // end of the sector, or a record that does not fit
       const flags = buf[p + 25]
       const nameLen = buf[p + 32]
       const nameBytes = buf.subarray(p + 33, p + 33 + nameLen)
@@ -99,12 +113,10 @@ function findRecord(buf: Buffer, extentLBA: number, dataLength: number, segments
 }
 
 async function readFile(buffer: Buffer, path: string): Promise<Buffer> {
-  const pvdOffset = PVD_SECTOR * SECTOR
-  const rootRecordOffset = pvdOffset + 156
-  const rootExtent = buffer.readUInt32LE(rootRecordOffset + 2)
-  const rootLength = buffer.readUInt32LE(rootRecordOffset + 10)
-  const found = findRecord(buffer, rootExtent, rootLength, path.split('/'))
+  const root = readRoot(buffer)
+  const found = findRecord(buffer, root.extent, root.length, path.split('/'))
   if (!found || found.isDir) throw new Error(`File "${path}" not found.`)
+  if (found.extent * SECTOR + found.length > buffer.length) throw new Error(`The image is incomplete: "${path}" reaches beyond the end of the file.`)
   return buffer.subarray(found.extent * SECTOR, found.extent * SECTOR + found.length)
 }
 

@@ -17,6 +17,7 @@ function decompressTrack(data: Buffer, trackSize: number): Buffer {
   while (i < data.length) {
     const b = data[i]
     if (b === 0xe5) {
+      if (i + 4 > data.length) throw new Error('The MSA image is damaged: a compressed run is cut off.')
       const value = data[i + 1]
       const count = data.readUInt16BE(i + 2)
       for (let k = 0; k < count; k++) out.push(value)
@@ -25,7 +26,9 @@ function decompressTrack(data: Buffer, trackSize: number): Buffer {
       out.push(b)
       i += 1
     }
+    if (out.length > trackSize) throw new Error('The MSA image is damaged: a track is longer than the disk geometry allows.')
   }
+  if (out.length !== trackSize) throw new Error('The MSA image is damaged: a track is shorter than the disk geometry allows.')
   return Buffer.from(out)
 }
 
@@ -49,12 +52,23 @@ function compressTrack(data: Buffer): Buffer {
 }
 
 function msaGeometry(buf: Buffer): { sectorsPerTrack: number; heads: number; startTrack: number; endTrack: number } {
-  return {
+  if (buf.length < 10 || buf.readUInt16BE(0) !== MSA_ID) {
+    throw new Error('This is not an MSA image: the file does not start with the MSA header.')
+  }
+  const geo = {
     sectorsPerTrack: buf.readUInt16BE(2),
     heads: buf.readUInt16BE(4) + 1,
     startTrack: buf.readUInt16BE(6),
     endTrack: buf.readUInt16BE(8),
   }
+  if (
+    geo.sectorsPerTrack < 1 || geo.sectorsPerTrack > 63 || geo.heads > 2 ||
+    geo.endTrack < geo.startTrack || geo.endTrack > 254
+  ) {
+    throw new Error('The MSA header describes an impossible disk geometry (the image is damaged).')
+  }
+  if (geo.startTrack !== 0) throw new Error('MSA images that do not start at track 0 are not supported.')
+  return geo
 }
 
 function msaToSt(buf: Buffer): Buffer {
@@ -64,8 +78,10 @@ function msaToSt(buf: Buffer): Buffer {
   let pos = 10
   for (let t = geo.startTrack; t <= geo.endTrack; t++) {
     for (let s = 0; s < geo.heads; s++) {
+      if (pos + 2 > buf.length) throw new Error('The MSA image is incomplete: the file ends before the last track.')
       const len = buf.readUInt16BE(pos)
       pos += 2
+      if (pos + len > buf.length) throw new Error('The MSA image is incomplete: the file ends inside a track.')
       const chunk = buf.subarray(pos, pos + len)
       pos += len
       tracks.push(decompressTrack(chunk, trackSize))
@@ -105,9 +121,9 @@ export const msaPlugin: DiskFormatPlugin = {
   id: 'msa',
   systems: ['atariST'],
   capabilities: { read: true, write: true, format: true },
-  parse: (buffer) => stPlugin.parse(msaToSt(buffer)),
-  listFiles: (buffer) => stPlugin.listFiles(msaToSt(buffer)),
-  readFile: (buffer, path) => stPlugin.readFile(msaToSt(buffer), path),
+  parse: async (buffer) => stPlugin.parse(msaToSt(buffer)),
+  listFiles: async (buffer) => stPlugin.listFiles(msaToSt(buffer)),
+  readFile: async (buffer, path) => stPlugin.readFile(msaToSt(buffer), path),
   writeFile: async (buffer, file, target) => {
     const st = await stPlugin.writeFile(msaToSt(buffer), file, target)
     const { sectorsPerTrack, heads } = msaGeometry(buffer)

@@ -20,7 +20,7 @@ export function creatableFormats(): DiskFormat[] {
 
 export function getPlugin(format: DiskFormat): DiskFormatPlugin {
   const plugin = registry.get(format)
-  if (!plugin) throw new Error(`No disk format plugin registered for "${format}" yet.`)
+  if (!plugin) throw new Error(`The disk format ".${format}" is not supported yet.`)
   return plugin
 }
 

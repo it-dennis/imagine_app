@@ -72,8 +72,28 @@ function readGeometry(buf: Buffer): Fat12Geometry {
   }
 }
 
+const isPowerOfTwo = (n: number): boolean => n > 0 && (n & (n - 1)) === 0
+
+/** Reads the boot sector and refuses anything that is not a complete FAT12 image, so no later access runs off the buffer. */
 function readLayout(buf: Buffer): Layout {
-  return layoutFromGeometry(readGeometry(buf))
+  if (buf.length < 512) throw new Error('This is not a disk image: the file is too small to hold a boot sector.')
+  const geo = readGeometry(buf)
+  if (
+    !isPowerOfTwo(geo.bytesPerSector) || geo.bytesPerSector < 128 || geo.bytesPerSector > 4096 ||
+    !isPowerOfTwo(geo.sectorsPerCluster) || geo.sectorsPerCluster > 128 ||
+    geo.reservedSectors < 1 || geo.fatCount < 1 || geo.fatCount > 2 ||
+    geo.rootEntries < 1 || geo.sectorsPerFat < 1 || geo.totalSectors < 1
+  ) {
+    throw new Error('The boot sector does not describe a valid FAT disk (the image is damaged or has another format).')
+  }
+  const layout = layoutFromGeometry(geo)
+  if (layout.totalClusters < 1 || layout.totalClusters > 4084) {
+    throw new Error('The boot sector does not describe a FAT12 disk (the image is damaged or has another format).')
+  }
+  if (buf.length < geo.totalSectors * geo.bytesPerSector) {
+    throw new Error(`The image is incomplete: its boot sector announces ${geo.totalSectors * geo.bytesPerSector} bytes, the file has ${buf.length}.`)
+  }
+  return layout
 }
 
 function clusterOffset(layout: Layout, cluster: number): number {
