@@ -16,7 +16,8 @@
     "preview": "electron-vite preview",
     "test": "vitest run",
     "test:e2e": "npm run build && vitest run --config vitest.e2e.config.ts",
-    "package": "npm run build && electron-builder"
+    "package": "npm run build && electron-builder",
+    "notices": "node scripts/gen-notices.mjs"
   },
   "build": {
     "appId": "dev.dennisrapp.imagine",
@@ -25,7 +26,8 @@
     "files": [
       "out/**/*",
       "package.json",
-      "LICENSE"
+      "LICENSE",
+      "THIRD-PARTY-NOTICES.txt"
     ],
     "directories": {
       "output": "dist"
@@ -46,7 +48,11 @@
       "target": [
         "dmg"
       ]
-    }
+    },
+    "extraFiles": [
+      "LICENSE",
+      "THIRD-PARTY-NOTICES.txt"
+    ]
   },
   "devDependencies": {
     "@types/node": "^20.12.0",
