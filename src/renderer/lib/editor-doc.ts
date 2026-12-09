@@ -1,6 +1,7 @@
 import type { DiskFile, System, VirtualDisk } from '../../shared/types'
 import { DIALECTS, checkRoundTrip, guessDialect, tokenize, type DialectId, type LineIssue } from './lang/basic'
 import { bytesToText, detectSeparator, separatorFor, textToBytes, type Separator } from './lang/text-codec'
+import i18n from '../i18n'
 
 export type EditorKind = 'basic' | 'text' | 'asm'
 
@@ -62,10 +63,10 @@ export function defaultDialect(system: System): DialectId {
   return system === 'plus4' ? 'v35' : system === 'c128' ? 'v70' : 'v2'
 }
 
-const PROBLEM_TEXT: Record<string, string> = {
-  malformed: 'Die Zeilenverkettung dieses Programms ist beschädigt. Es wird nur angezeigt; bearbeite es im Hex-Tab.',
-  trailer: 'Hinter dem BASIC-Programm folgen weitere Bytes (meist Maschinencode). Beim Speichern würden sie verschoben und das Programm damit zerstört. Es wird nur angezeigt.',
-  'not-lossless': 'Dieses Programm lässt sich nicht verlustfrei als Text darstellen (z. B. ausgeschriebene Schlüsselwörter ohne Token). Es wird nur angezeigt, damit beim Speichern nichts verfälscht wird.',
+const PROBLEM_KEY: Record<string, string> = {
+  malformed: 'edProblemMalformed',
+  trailer: 'edProblemTrailer',
+  'not-lossless': 'edProblemNotLossless',
 }
 
 export async function loadDocument(disk: VirtualDisk, file: DiskFile, kind: EditorKind): Promise<EditorDoc> {
@@ -80,7 +81,7 @@ export async function loadDocument(disk: VirtualDisk, file: DiskFile, kind: Edit
     const rt = checkRoundTrip(bytes, DIALECTS[dialect])
     return {
       ...common, kind, text: rt.text, savedText: rt.text, dialect, loadAddress: rt.loadAddress,
-      separator: '\n', readOnlyReason: rt.problem ? PROBLEM_TEXT[rt.problem] : null,
+      separator: '\n', readOnlyReason: rt.problem ? i18n.t(PROBLEM_KEY[rt.problem]) : null,
     }
   }
 
@@ -120,7 +121,7 @@ export function encodeDocument(doc: EditorDoc): EncodeResult {
   const enc = textToBytes(doc.text)
   if (enc.badChar) {
     const line = doc.text.slice(0, enc.badChar.index).split(/\r\n|\r|\n/).length
-    return { errors: [{ line, message: `Zeichen "${enc.badChar.char}" passt nicht in ein Byte (nur Latin-1 möglich).` }], warnings: [] }
+    return { errors: [{ line, message: i18n.t('edBadChar', { ch: enc.badChar.char }) }], warnings: [] }
   }
   return { bytes: enc.bytes, errors: [], warnings: [] }
 }
@@ -132,9 +133,9 @@ export interface SaveResult {
 
 /** Writes the document to its disk. Throws an Error with a readable message on any failure. */
 export async function saveDocument(doc: EditorDoc): Promise<SaveResult> {
-  if (doc.readOnlyReason) throw new Error('Diese Datei ist schreibgeschützt geöffnet.')
+  if (doc.readOnlyReason) throw new Error(i18n.t('edOpenedReadOnly'))
   const enc = encodeDocument(doc)
-  if (!enc.bytes) throw new Error(enc.errors.map((e) => `Zeile ${e.line}: ${e.message}`).join('\n') || 'Speichern nicht möglich.')
+  if (!enc.bytes) throw new Error(enc.errors.map((e) => i18n.t('edLineMessage', { line: e.line, message: e.message })).join('\n') || i18n.t('edSaveImpossible'))
   const data = b64.encode(enc.bytes)
   const result = doc.ref
     ? await window.imagineAPI.disk.saveFile(doc.diskId, doc.ref, data, doc.sha256 ?? '')

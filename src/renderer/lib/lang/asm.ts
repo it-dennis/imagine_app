@@ -1,3 +1,4 @@
+import i18n from '../../i18n'
 // 6502 opcode table and expression evaluator used by the assembler (see assembler.ts for the accepted syntax).
 
 export type Mode = 'imp' | 'acc' | 'imm' | 'zp' | 'zpx' | 'zpy' | 'abs' | 'abx' | 'aby' | 'ind' | 'izx' | 'izy' | 'rel'
@@ -67,7 +68,7 @@ class ExprParser {
   parseAll(): Value {
     const v = this.or()
     this.ws()
-    if (this.pos < this.src.length) throw new AsmError(`Unerwartetes Zeichen "${this.src[this.pos]}" im Ausdruck "${this.src}".`)
+    if (this.pos < this.src.length) throw new AsmError(i18n.t('asmUnexpectedInExpr', { ch: this.src[this.pos], expr: this.src }))
     return v
   }
 
@@ -94,8 +95,8 @@ class ExprParser {
   private add = (): Value => this.bin(this.mul, [['+', (a, b) => a + b], ['-', (a, b) => a - b]])
   private mul = (): Value => this.bin(this.unary, [
     ['*', (a, b) => a * b],
-    ['/', (a, b) => { if (b === 0) throw new AsmError('Division durch null.'); return Math.trunc(a / b) }],
-    ['%', (a, b) => { if (b === 0) throw new AsmError('Division durch null.'); return a % b }],
+    ['/', (a, b) => { if (b === 0) throw new AsmError(i18n.t('asmDivZero')); return Math.trunc(a / b) }],
+    ['%', (a, b) => { if (b === 0) throw new AsmError(i18n.t('asmDivZero')); return a % b }],
   ])
 
   private unary = (): Value => {
@@ -114,7 +115,7 @@ class ExprParser {
     let m: RegExpExecArray | null
     if (this.eat('(')) {
       const v = this.or()
-      if (!this.eat(')')) throw new AsmError('Schließende Klammer fehlt.')
+      if (!this.eat(')')) throw new AsmError(i18n.t('asmParenMissing'))
       return v
     }
     if ((m = /^\$([0-9a-fA-F]+)/.exec(rest))) { this.pos += m[0].length; return parseInt(m[1], 16) }
@@ -127,10 +128,10 @@ class ExprParser {
       this.pos += m[0].length
       const name = m[0].startsWith('@') ? `${this.ctx.scope}${m[0]}` : m[0]
       const v = this.ctx.symbols.get(name)
-      if (v === undefined && !this.ctx.lenient) throw new AsmError(`Unbekanntes Symbol "${m[0]}".`)
+      if (v === undefined && !this.ctx.lenient) throw new AsmError(i18n.t('asmUnknownSymbol', { name: m[0] }))
       return v
     }
-    throw new AsmError(this.pos >= this.src.length ? 'Ausdruck unvollständig.' : `Unerwartetes Zeichen "${this.src[this.pos]}".`)
+    throw new AsmError(this.pos >= this.src.length ? i18n.t('asmExprIncomplete') : i18n.t('asmUnexpectedChar', { ch: this.src[this.pos] }))
   }
 }
 

@@ -181,7 +181,7 @@ export const SettingsScreen: React.FC = () => {
 
           {(category === 'storage' || category === 'cloud' || category === 'shortcuts' || category === 'advanced') && (
             <div className="im-center im-text-3 im-grow" style={{ fontSize: 'var(--im-fs-sm)', height: '100%' }}>
-              {t(CATEGORIES.find((c) => c.id === category)!.labelKey)} — noch nicht implementiert
+              {t('setNotImplemented', { category: t(CATEGORIES.find((c) => c.id === category)!.labelKey) })}
             </div>
           )}
         </div>

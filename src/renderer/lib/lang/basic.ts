@@ -1,3 +1,4 @@
+import i18n from '../../i18n'
 // Lossless CBM BASIC codec (text <-> tokenized PRG) for V2, 3.5 and 7.0.
 //
 // Text form: one line per BASIC line, "<number> <body>". Bytes that have no plain ASCII form (colour and cursor
@@ -193,10 +194,10 @@ export function tokenize(text: string, d: Dialect, loadAddress: number = d.loadA
     const line = idx + 1
     if (raw.trim() === '') return
     const m = /^\s*(\d+)(.*)$/.exec(raw)
-    if (!m) { errors.push({ line, message: 'Zeile muss mit einer Zeilennummer beginnen.' }); return }
+    if (!m) { errors.push({ line, message: i18n.t('basicNeedLineNo') }); return }
     const no = Number(m[1])
-    if (no > 63999) { errors.push({ line, message: `Zeilennummer ${no} ist größer als 63999.` }); return }
-    if (no <= lastNo) warnings.push({ line, message: `Zeilennummer ${no} ist nicht größer als die vorherige.` })
+    if (no > 63999) { errors.push({ line, message: i18n.t('basicLineNoTooBig', { no }) }); return }
+    if (no <= lastNo) warnings.push({ line, message: i18n.t('basicLineNoOrder', { no }) })
     lastNo = no
 
     const rest = m[2].replace(/^ +/, '') // like the ROM: spaces after the number are not stored
@@ -213,7 +214,7 @@ export function tokenize(text: string, d: Dialect, loadAddress: number = d.loadA
         const name = end < 0 ? '' : rest.slice(i + 1, end)
         const hexMatch = /^\$([0-9a-fA-F]{1,2})$/.exec(name)
         const code = hexMatch ? parseInt(hexMatch[1], 16) : NAME_CODES.get(name.toLowerCase())
-        if (code === undefined) { errors.push({ line, message: `Unbekannter Ausdruck ${end < 0 ? '"{"' : `{${name}}`}.` }); bad = true; break }
+        if (code === undefined) { errors.push({ line, message: i18n.t('basicUnknownCode', { code: end < 0 ? '"{"' : `{${name}}` }) }); bad = true; break }
         body.push(code)
         i = end + 1
         continue
@@ -223,7 +224,7 @@ export function tokenize(text: string, d: Dialect, loadAddress: number = d.loadA
       if (inQuote) {
         if (ch === '"') inQuote = false
         const b = charToByte(ch)
-        if (b === undefined) { errors.push({ line, message: `Zeichen "${ch}" ist in PETSCII nicht darstellbar; nutze {$xx}.` }); bad = true; break }
+        if (b === undefined) { errors.push({ line, message: i18n.t('basicNotPetscii', { ch }) }); bad = true; break }
         body.push(b)
         i++
         continue
@@ -232,7 +233,7 @@ export function tokenize(text: string, d: Dialect, loadAddress: number = d.loadA
         if (mode === 'data' && ch === '"') { inQuote = true; body.push(0x22); i++; continue }
         if (mode === 'data' && ch === ':') mode = 'normal'
         const b = charToByte(ch)
-        if (b === undefined) { errors.push({ line, message: `Zeichen "${ch}" ist in PETSCII nicht darstellbar; nutze {$xx}.` }); bad = true; break }
+        if (b === undefined) { errors.push({ line, message: i18n.t('basicNotPetscii', { ch }) }); bad = true; break }
         body.push(b)
         i++
         continue
@@ -249,13 +250,13 @@ export function tokenize(text: string, d: Dialect, loadAddress: number = d.loadA
       }
       if (ch === '?') { body.push(d.print); i++; continue }
       const b = charToByte(ch)
-      if (b === undefined) { errors.push({ line, message: `Zeichen "${ch}" ist in PETSCII nicht darstellbar; nutze {$xx}.` }); bad = true; break }
+      if (b === undefined) { errors.push({ line, message: i18n.t('basicNotPetscii', { ch }) }); bad = true; break }
       body.push(b)
       i++
     }
     if (bad) return
     // Programs made by tools can have long lines; the C64 editor only cannot enter more than ~255 bytes.
-    if (body.length > 255) warnings.push({ line, message: `Zeile ${no} ist ${body.length} Bytes lang; der C64-Editor nimmt höchstens etwa 255 an.` })
+    if (body.length > 255) warnings.push({ line, message: i18n.t('basicLineLong', { no, len: body.length }) })
     lines.push({ no, body })
   })
 
@@ -267,7 +268,7 @@ export function tokenize(text: string, d: Dialect, loadAddress: number = d.loadA
     addr = next
   }
   out.push(0, 0)
-  if (addr + 2 > 0xffff) errors.push({ line: 1, message: 'Das Programm ist zu groß für den BASIC-Speicher.' })
+  if (addr + 2 > 0xffff) errors.push({ line: 1, message: i18n.t('basicTooBig') })
   return { prg: Uint8Array.from(out), errors, warnings }
 }
 

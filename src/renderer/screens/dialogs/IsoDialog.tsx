@@ -22,7 +22,7 @@ export const IsoDialog: React.FC = () => {
       const picked = await window.imagineAPI.fs.pickFolder()
       if (typeof picked === 'string') setter(picked)
     } catch {
-      addToast({ intent: 'info', title: t('toastErrorTitle'), description: 'Ordner-Dialog ist nicht verfügbar.' })
+      addToast({ intent: 'info', title: t('toastErrorTitle'), description: t('errFolderDialog') })
     }
   }
 
@@ -73,7 +73,7 @@ export const IsoDialog: React.FC = () => {
         </div>
 
         <p className="im-text-3" style={{ margin: 0, fontSize: 'var(--im-fs-xs)' }}>
-          ISO 9660 Level 1, ohne Joliet/Rock-Ridge-Erweiterungen und nicht bootfähig.
+          {t('isoLimits')}
         </p>
       </div>
 

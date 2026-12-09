@@ -1,3 +1,4 @@
+import i18n from '../i18n'
 export interface Token {
   text: string
   cls?: string
@@ -129,7 +130,7 @@ export function disassemble6502(bytes: Uint8Array): Token[][] {
   }
 
   if (code.length > MAX_BYTES) {
-    lines.push([{ text: `… (${(code.length - MAX_BYTES).toLocaleString()} weitere Bytes nicht angezeigt)` }])
+    lines.push([{ text: i18n.t('disMoreBytes', { n: (code.length - MAX_BYTES).toLocaleString() }) }])
   }
 
   return lines

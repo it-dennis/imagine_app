@@ -121,7 +121,7 @@ async function readFile(buffer: Buffer, path: string): Promise<Buffer> {
 }
 
 async function notSupported(): Promise<never> {
-  throw new Error('ISO images are created via "ISO erstellen…", not by writing into an existing image.')
+  throw new Error('ISO images are created with the "Create ISO" command, not by writing into an existing image.')
 }
 
 export const isoPlugin: DiskFormatPlugin = {

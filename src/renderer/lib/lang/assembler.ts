@@ -1,3 +1,4 @@
+import i18n from '../../i18n'
 // 6502 assembler (documented opcodes only) with a deliberately small, fixed syntax.
 //
 // Accepted syntax (anything else is an error with a line number, never silently guessed):
@@ -162,21 +163,21 @@ export function assemble(source: string, defaultOrigin = 0x0801): AsmResult {
       if (final) {
         if (origin === undefined) { origin = ctx.pc; outStart = ctx.pc }
         const at = ctx.pc - outStart
-        if (at < out.length) throw new AsmError('Die Adresse liegt vor bereits erzeugtem Code (zurückspringender Ursprung).')
+        if (at < out.length) throw new AsmError(i18n.t('asmOriginBackwards'))
         while (out.length < at) out.push(0) // a forward jump of the origin is padded with zeros
         out.push(...bytes)
         listing.push({ line: lineNo, address: ctx.pc, bytes })
       }
       ctx.pc += bytes.length
       emitted += bytes.length
-      if (ctx.pc > 0x10000) throw new AsmError('Das Programm geht über $FFFF hinaus.')
+      if (ctx.pc > 0x10000) throw new AsmError(i18n.t('asmPastFFFF'))
     }
     const defineConstant = (name: string, expr: string) => {
       const v = evaluate(expr, ctx)
       const key = name.startsWith('@') ? `${ctx.scope}${name}` : name
-      if (phase === 'first' && symbols.has(key)) throw new AsmError(`"${name}" ist doppelt definiert.`)
+      if (phase === 'first' && symbols.has(key)) throw new AsmError(i18n.t('asmDuplicate', { name }))
       if (v !== undefined) symbols.set(key, v)
-      else if (final) throw new AsmError(`Der Wert von "${name}" ist nicht bestimmbar.`)
+      else if (final) throw new AsmError(i18n.t('asmValueUnknown', { name }))
     }
 
     lines.forEach((raw, idx) => {
@@ -202,7 +203,7 @@ export function assemble(source: string, defaultOrigin = 0x0801): AsmResult {
           const star = /^\*\s*=\s*(.+)$/.exec(body)
           if (star) {
             const v = evaluate(star[1], ctx)
-            if (v === undefined || v < 0 || v > 0xffff) throw new AsmError('Der Ursprung muss ein bekannter Wert zwischen $0000 und $FFFF sein.')
+            if (v === undefined || v < 0 || v > 0xffff) throw new AsmError(i18n.t('asmOriginRange'))
             ctx.pc = v
             pcSet = true
             return
@@ -216,43 +217,43 @@ export function assemble(source: string, defaultOrigin = 0x0801): AsmResult {
           const key = label.startsWith('@') ? `${ctx.scope}${label}` : label
           ensurePc()
           if (phase === 'first') {
-            if (symbols.has(key)) throw new AsmError(`Label "${label}" ist doppelt definiert.`)
+            if (symbols.has(key)) throw new AsmError(i18n.t('asmLabelDuplicate', { name: label }))
             symbols.set(key, ctx.pc)
           } else if (symbols.get(key) !== ctx.pc) {
-            throw new AsmError(`Label "${label}" ändert zwischen den Durchläufen seine Adresse (interner Fehler).`)
+            throw new AsmError(i18n.t('asmLabelMoves', { name: label }))
           }
         }
         if (body === '') return
 
         const dm = /^([.!]?[A-Za-z_][A-Za-z0-9_]*)\s*(.*)$/.exec(body)
-        if (!dm) throw new AsmError(`Zeile nicht verständlich: "${body}".`)
+        if (!dm) throw new AsmError(i18n.t('asmLineUnclear', { body }))
         const word = dm[1]
         const rest = dm[2]
         const name = word.replace(/^[.!]/, '').toUpperCase()
         const isDirective = /^[.!]/.test(word)
 
         if (!isDirective) {
-          if (!OPCODES[name]) throw new AsmError(`Unbekannter Befehl "${word}".`)
+          if (!OPCODES[name]) throw new AsmError(i18n.t('asmUnknownInstr', { word }))
           const { shape, expr } = shapeOf(name, rest)
           const value = expr === '' ? undefined : evaluate(expr, ctx)
           const modes = OPCODES[name]
           const mode = plans.get(idx) ?? FIXED[shape] ?? chooseAddressMode(name, shape, value)
           if (phase === 'first') plans.set(idx, mode)
           const opcode = modes[mode]
-          if (opcode === undefined) throw new AsmError(`${name} kennt die Adressierungsart "${rest.trim() || 'ohne Operand'}" nicht.`)
+          if (opcode === undefined) throw new AsmError(i18n.t('asmNoMode', { name, mode: rest.trim() || i18n.t('asmNoOperand') }))
           const bytes = [opcode]
           const v = value ?? 0
-          if (final && value === undefined && MODE_SIZE[mode] > 1) throw new AsmError('Der Operand ist nicht bestimmbar.')
+          if (final && value === undefined && MODE_SIZE[mode] > 1) throw new AsmError(i18n.t('asmOperandUnknown'))
           if (mode === 'rel') {
             const offset = v - (ctx.pc + 2)
-            if (final && (offset < -128 || offset > 127)) throw new AsmError(`Sprung zu weit (${offset} Bytes, erlaubt sind -128 bis 127).`)
+            if (final && (offset < -128 || offset > 127)) throw new AsmError(i18n.t('asmBranchFar', { offset }))
             bytes.push(offset & 0xff)
           } else if (MODE_SIZE[mode] === 2) {
-            if (final && mode === 'imm' && (v < -128 || v > 255)) throw new AsmError(`Wert ${v} passt nicht in ein Byte.`)
-            if (final && mode !== 'imm' && (v < 0 || v > 0xff)) throw new AsmError(`Adresse ${v} liegt nicht in der Zeropage.`)
+            if (final && mode === 'imm' && (v < -128 || v > 255)) throw new AsmError(i18n.t('asmNotByte', { v }))
+            if (final && mode !== 'imm' && (v < 0 || v > 0xff)) throw new AsmError(i18n.t('asmNotZeroPage', { v }))
             bytes.push(v & 0xff)
           } else if (MODE_SIZE[mode] === 3) {
-            if (final && (v < 0 || v > 0xffff)) throw new AsmError(`Adresse ${v} liegt außerhalb von $0000 bis $FFFF.`)
+            if (final && (v < 0 || v > 0xffff)) throw new AsmError(i18n.t('asmAddrRange', { v }))
             bytes.push(v & 0xff, (v >> 8) & 0xff)
           }
           put(lineNo, bytes)
@@ -262,7 +263,7 @@ export function assemble(source: string, defaultOrigin = 0x0801): AsmResult {
         switch (name) {
           case 'ORG': {
             const v = evaluate(rest, ctx)
-            if (v === undefined || v < 0 || v > 0xffff) throw new AsmError('Der Ursprung muss ein bekannter Wert zwischen $0000 und $FFFF sein.')
+            if (v === undefined || v < 0 || v > 0xffff) throw new AsmError(i18n.t('asmOriginRange'))
             ctx.pc = v
             pcSet = true
             return
@@ -275,13 +276,13 @@ export function assemble(source: string, defaultOrigin = 0x0801): AsmResult {
               if (str) { bytes.push(...str); continue }
               const v = evaluate(arg, ctx)
               if (v === undefined) {
-                if (final) throw new AsmError(`Der Wert "${arg}" ist nicht bestimmbar.`)
+                if (final) throw new AsmError(i18n.t('asmArgUnknown', { arg }))
                 bytes.push(...(wide ? [0, 0] : [0]))
               } else if (wide) {
-                if (v < -32768 || v > 0xffff) throw new AsmError(`Wert ${v} passt nicht in ein Wort.`)
+                if (v < -32768 || v > 0xffff) throw new AsmError(i18n.t('asmNotWord', { v }))
                 bytes.push(v & 0xff, (v >> 8) & 0xff)
               } else {
-                if (v < -128 || v > 255) throw new AsmError(`Wert ${v} passt nicht in ein Byte.`)
+                if (v < -128 || v > 255) throw new AsmError(i18n.t('asmNotByte', { v }))
                 bytes.push(v & 0xff)
               }
             }
@@ -293,7 +294,7 @@ export function assemble(source: string, defaultOrigin = 0x0801): AsmResult {
             const bytes: number[] = []
             for (const arg of splitArgs(rest)) {
               const str = stringBytes(arg, convert)
-              if (!str) throw new AsmError(`.${name.toLowerCase()} erwartet Zeichenketten in Anführungszeichen.`)
+              if (!str) throw new AsmError(i18n.t('asmNeedStrings', { dir: name.toLowerCase() }))
               bytes.push(...str)
             }
             put(lineNo, bytes)
@@ -302,13 +303,13 @@ export function assemble(source: string, defaultOrigin = 0x0801): AsmResult {
           case 'FILL': case 'RES': {
             const [countText = '', valueText] = splitArgs(rest)
             const count = evaluate(countText, ctx)
-            if (count === undefined || count < 0 || count > 0xffff) throw new AsmError('Die Anzahl muss ein bekannter Wert zwischen 0 und 65535 sein.')
+            if (count === undefined || count < 0 || count > 0xffff) throw new AsmError(i18n.t('asmCountRange'))
             const value = valueText === undefined ? 0 : evaluate(valueText, ctx)
             put(lineNo, new Array<number>(count).fill((value ?? 0) & 0xff))
             return
           }
           case 'BASIC': {
-            if (emitted > 0) throw new AsmError('.basic muss vor dem ersten Code stehen.')
+            if (emitted > 0) throw new AsmError(i18n.t('asmBasicFirst'))
             ensurePc()
             const start = ctx.pc
             let digits = 4
@@ -323,9 +324,9 @@ export function assemble(source: string, defaultOrigin = 0x0801): AsmResult {
             return
           }
           case 'INCLUDE': case 'MACRO': case 'ENDM': case 'IF': case 'IFDEF': case 'IFNDEF': case 'ELSE': case 'ENDIF': case 'IMPORT':
-            throw new AsmError(`.${name.toLowerCase()} wird nicht unterstützt (keine Makros, Includes oder bedingte Assemblierung).`)
+            throw new AsmError(i18n.t('asmDirUnsupported', { dir: name.toLowerCase() }))
           default:
-            throw new AsmError(`Unbekannte Direktive "${word}".`)
+            throw new AsmError(i18n.t('asmUnknownDir', { word }))
         }
       } catch (e) {
         if (e instanceof AsmError) errors.push({ line: lineNo, message: e.message })
@@ -346,7 +347,7 @@ export function assemble(source: string, defaultOrigin = 0x0801): AsmResult {
   errors.push(...finalErrors)
   errors.sort((a, b) => a.line - b.line)
   const start = origin ?? defaultOrigin
-  if (errors.length === 0 && out.length === 0) warnings.push({ line: 1, message: 'Das Programm enthält keinen Code.' })
+  if (errors.length === 0 && out.length === 0) warnings.push({ line: 1, message: i18n.t('asmNoCode') })
   const prg = errors.length === 0 ? Uint8Array.from([start & 0xff, (start >> 8) & 0xff, ...out]) : undefined
   return { prg, origin: start, end, errors, warnings, symbols, listing }
 }

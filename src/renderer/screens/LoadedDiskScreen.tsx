@@ -157,12 +157,12 @@ export const LoadedDiskScreen: React.FC = () => {
           )}
 
           {activeTab === 'hex' && disk && selected && <HexViewer diskId={disk.id} path={selected.path ?? selected.name} />}
-          {activeTab === 'hex' && (!disk || !selected) && hint('Wähle eine Datei in der Dateiliste, um sie im Hex-Viewer zu öffnen.')}
+          {activeTab === 'hex' && (!disk || !selected) && hint(t('hintPickForHex'))}
 
-          {activeTab === 'basic' && disk && !cbm && hint(`${t('tabBasic')} ist nur für Commodore-Disketten (C64, VIC-20, Plus/4, C128) verfügbar.`)}
+          {activeTab === 'basic' && disk && !cbm && hint(t('hintBasicCbmOnly', { tab: t('tabBasic') }))}
           {activeTab === 'basic' && disk && cbm && <EditorPane kind="basic" disk={disk} file={selected} />}
 
-          {activeTab === 'asm' && disk && !cbm && hint(`${t('tabAsm')} ist nur für Commodore-Disketten (6502-Maschinencode) verfügbar.`)}
+          {activeTab === 'asm' && disk && !cbm && hint(t('hintAsmCbmOnly', { tab: t('tabAsm') }))}
           {activeTab === 'asm' && disk && cbm && (
             <div className="im-flex-col" style={{ height: '100%', minHeight: 0 }}>
               <div className="im-flex im-gap-2" style={{ padding: 'var(--im-s-2) var(--im-s-3)', borderBottom: '1px solid var(--im-line-soft)' }}>
@@ -172,7 +172,7 @@ export const LoadedDiskScreen: React.FC = () => {
               <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
                 {asmMode === 'source'
                   ? <EditorPane kind="asm" disk={disk} file={selected} />
-                  : selected ? <CodeView diskId={disk.id} path={selected.path ?? selected.name} /> : hint('Wähle eine Datei in der Dateiliste, um sie hier anzuzeigen.')}
+                  : selected ? <CodeView diskId={disk.id} path={selected.path ?? selected.name} /> : hint(t('hintPickForView'))}
               </div>
             </div>
           )}

@@ -32,7 +32,7 @@ export const WriteFileDialog: React.FC = () => {
         if (!saveAs) setSaveAs(isCbm ? base.split('.')[0].toUpperCase() : disk && ['st', 'msa', 'img'].includes(disk.format) ? toFatName(base) : base)
       }
     } catch {
-      addToast({ intent: 'info', title: t('toastErrorTitle'), description: 'Datei-Dialog ist noch nicht angebunden (Main-Prozess IPC fehlt).' })
+      addToast({ intent: 'info', title: t('toastErrorTitle'), description: t('errFileDialog') })
     }
   }
 
