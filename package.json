@@ -1,7 +1,7 @@
 {
   "name": "imagine",
   "version": "0.1.0",
-  "description": "Disk Image Engine for retro systems (C64, Amiga, Atari ST, DOS and more)",
+  "description": "Retro image builder and CBM BASIC editor for disk images (C64, Amiga, Atari ST, DOS)",
   "license": "GPL-3.0-or-later",
   "author": "Dennis Rapp <info@dennisrapp.com>",
   "homepage": "https://github.com/it-dennis/imagine_app",
